@@ -229,6 +229,20 @@
           <canvas id="screen" width="640" height="400"></canvas>
           <div class="screenOverlay">
             <div id="statusLine" class="statusLine" aria-live="off"></div>
+            <div id="functionKeys" class="functionKeys" role="group" aria-label="Function keys">
+              <div class="functionKeysBar">
+                <button type="button" class="functionKey" data-code="F1" aria-label="F1" title="F1"><span>F1</span></button>
+                <button type="button" class="functionKey" data-code="F2" aria-label="F2" title="F2"><span>F2</span></button>
+                <button type="button" class="functionKey" data-code="F3" aria-label="F3" title="F3"><span>F3</span></button>
+                <button type="button" class="functionKey" data-code="F4" aria-label="F4" title="F4"><span>F4</span></button>
+                <button type="button" class="functionKey" data-code="F5" aria-label="F5" title="F5"><span>F5</span></button>
+                <button type="button" class="functionKey" data-code="F6" aria-label="F6" title="F6"><span>F6</span></button>
+                <button type="button" class="functionKey" data-code="F7" aria-label="F7" title="F7"><span>F7</span></button>
+                <button type="button" class="functionKey" data-code="F8" aria-label="F8" title="F8"><span>F8</span></button>
+                <button type="button" class="functionKey" data-code="F9" aria-label="F9" title="F9"><span>F9</span></button>
+                <button type="button" class="functionKey" data-code="F10" aria-label="F10" title="F10"><span>F10</span></button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -648,6 +662,7 @@
     <script src="js/app/remote_library.js"></script>
     <script src="js/app/remote_sync_ui.js"></script>
     <script src="js/app/joystick.js"></script>
+    <script src="js/app/function_keys_ui.js"></script>
     <script src="js/app/gamepad.js"></script>
     <script src="js/app/ui.js"></script>
     <script src="js/app/pce_st.js"></script>

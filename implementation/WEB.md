@@ -17,6 +17,7 @@ web/
     app/keyboard.js        on-screen Atari ST keyboard (PCE_STKeyboard)
     app/joystick.js        on-screen joystick logic (PCE_STJoystick)
     app/gamepad.js         physical gamepad polling (PCE_STGamepad)
+    app/function_keys_ui.js  F1..F10 overlay at the top of the screen (PCE_STFunctionKeysUI)
     (ui.js also maps the arrow keys + Left Ctrl to the joystick: "keyboard joystick", pref pce_st_key_joystick)
     app/snapshot_ui.js     snapshot panel (PCE_STSnapshotUI)
     app/harddisk_ui.js     hard-disk panel, C: and D: (PCE_STHardDiskUI)

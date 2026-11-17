@@ -145,6 +145,9 @@ both choices are remembered.
   `7 9 1 3` for diagonals) move the joystick and `0` fires, because PCE emulates
   the joystick with the keypad. With the **keyboard joystick** button on, the arrow keys
   and Left Ctrl do the same (they work while the screen has focus).
+- **Function keys overlay**: move the pointer over the top of the screen to show **F1..F10**
+  (the ST has no F11 or F12); click or hold a key to send it. On a touch screen, touch the top
+  of the screen to show the bar for a few seconds.
 - **Keyboard**: active while the screen has focus or the mouse is captured.
   ST-specific keys: **Help = End**, **Undo = Page Down** (there is no Page Up).
   While the mouse is captured, `Esc` releases it and does not reach the
@@ -197,7 +200,7 @@ node tests/core/core.test.js        # core in Node: 33 tests, ~1.5 min
 for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # library, ~10 s
 node tests/automation/headless.test.js  # automation API: 19 tests, ~2 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js  # page in real Chrome: 55 tests, ~2 min
+node tests/browser/browser.test.js  # page in real Chrome: 56 tests, ~2 min
 ```
 
 - All but the library suite need `scripts/build-core.sh` to have been run first.

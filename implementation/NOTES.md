@@ -40,7 +40,7 @@ node tests/core/core.test.js                       # 33 tests, ~1.5 min
 for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 19 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js                 # 55 tests in real Chrome, ~2 min
+node tests/browser/browser.test.js                 # 56 tests in real Chrome, ~2 min
 node scripts/serve.js [port]                       # the page at http://127.0.0.1:8080/
 node tests/core/core.test.js --only=floppy         # a single test
 node tests/core/core.test.js /other/rom.img        # with another ROM
@@ -794,6 +794,24 @@ change can live there without tricks.
   by itself (`event: push`); it succeeded and the site serves the new defaults.
 - **Not verified:** remote sync from the `github.io` origin (needs option B CORS headers
   on the Nextcloud).
+
+## Input additions (2026-11-17)
+
+- **Keyboard joystick** (toolbar button, remembered as `pce_st_key_joystick`): the arrow keys and
+  Left Ctrl drive port 1 (they are not sent to the ST as keys). Turning it on switches the machine's
+  joystick mode on, like a gamepad does. Browser test with real key events; it fails if the arrows also
+  reach the ST keyboard.
+- **Function keys overlay** (`js/app/function_keys_ui.js`): F1..F10 across the top of the screen,
+  shown while the pointer is over that band (or for 3 s after a touch). The ST has no F11/F12. The test
+  clicks F1 with real mouse events and checks that scancode `0x3B` reaches RAM; it fails if the key is
+  not sent.
+- **Not verified:** the touch behaviour of the overlay (bar shown for 3 s after a touch, key pressed by
+  the same touch once visible) on a real touch device; only mouse events are tested. The keyboard
+  joystick with a real keyboard was checked by the maintainer.
+- **Rebased onto the hard-disk work (2026-12-09):** core, library, automation and MCP suites pass;
+  browser 54 of 56. The two failures ("starts by itself..." and "the CRT filter renders with
+  WebGL2...") get `2d` instead of `webgl2` from Chrome 159 on that Linux machine, and fail the same
+  way without the overlay. **Not verified** there: the CRT filter.
 
 ## Next step (phase 2, after step 3)
 

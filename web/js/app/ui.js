@@ -545,6 +545,8 @@
 
     function focusCanvas() { try { canvas.focus({ preventScroll: true }); } catch (e) { canvas.focus(); } }
 
+    window.PCE_STFunctionKeysUI.init({ app: app, zone: $("functionKeys"), focusCanvas: focusCanvas });
+
     // ---- on-screen keyboard and joystick panels ----
 
     function setPanelButton(btn, enabled, showTitle, hideTitle) {

@@ -35,7 +35,7 @@ core into `build/out/` (`NOTES.md`, finding 38).
 | Library (19 files) | `for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
 | Automation API (19 tests) | `node tests/automation/headless.test.js` | ~2 min |
 | MCP server | `node tests/automation/mcp.test.js` | ~4 s |
-| Page in real Chrome (55 tests) | `node tests/browser/browser.test.js` | ~2 min |
+| Page in real Chrome (56 tests) | `node tests/browser/browser.test.js` | ~2 min |
 
 - **One test:** `--only=<part of its name>`, for example
   `node tests/browser/browser.test.js --only="ROM library"`.

@@ -204,6 +204,36 @@ test("the real keyboard (Chrome events) reaches TOS: the A key leaves its code i
   await page.close();
 });
 
+test("the function keys overlay: hidden until the pointer is over the top of the screen, and F1..F10 reach the ST", async function () {
+  const page = await openPage();
+  await reachDesktop(page);
+  const zone = "document.getElementById('functionKeys')";
+  assert.strictEqual(await page.evaluate(zone + ".querySelectorAll('.functionKey').length"), 10, "F1..F10 (the ST has no F11 or F12)");
+  assert.deepStrictEqual(await page.evaluate("Array.from(" + zone + ".querySelectorAll('.functionKey')).map(function(b){return b.textContent;})"),
+    ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"]);
+  assert.strictEqual(await page.evaluate(zone + ".classList.contains('visible')"), false, "hidden at rest");
+
+  const top = await centerOf(page, "#functionKeys");
+  await page.mouse("mouseMoved", top.x, top.y);
+  await page.waitFor(zone + ".classList.contains('visible')", 3000, "shown while the pointer is over the top of the screen");
+  await page.evaluate("PCE_ST_APP.readMemory(0, 0x20000).then(function(b){ window.__before = b; }); true");
+  await page.waitFor("window.__before", 5000, "RAM before");
+  const f1 = await centerOf(page, ".functionKey[data-code=F1]");
+  await page.mouse("mouseMoved", f1.x, f1.y);
+  await page.mouse("mousePressed", f1.x, f1.y, "left"); await page.sleep(120);
+  assert.strictEqual(await page.evaluate("document.querySelector('.functionKey[data-code=F1]').classList.contains('pressed')"), true, "lit while held");
+  await page.mouse("mouseReleased", f1.x, f1.y, "left"); await page.sleep(300);
+  assert.strictEqual(await page.evaluate("document.querySelector('.functionKey[data-code=F1]').classList.contains('pressed')"), false, "off after release");
+  await page.evaluate("PCE_ST_APP.readMemory(0, 0x20000).then(function(b){ window.__ram = b; }); true");
+  await page.waitFor("window.__ram", 5000, "RAM after");
+  const found = await page.evaluate("(function(){var a=window.__before,b=window.__ram;for(var i=0;i<a.length;i++)if(a[i]!==b[i]&&b[i]===0x3b)return true;return false;})()");
+  assert.ok(found, "scancode 0x3B (F1) appears in RAM after clicking the overlay key");
+
+  await page.mouse("mouseMoved", 5, 5);
+  await page.waitFor("!" + zone + ".classList.contains('visible')", 3000, "hidden again when the pointer leaves");
+  await page.close();
+});
+
 test("audio reaches the worklet: silence at rest, a tone with signal, and back to silence", async function () {
   const page = await openPage();
   await page.waitFor("PCE_ST_APP.getStats()", 15000);
