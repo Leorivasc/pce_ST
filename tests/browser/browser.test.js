@@ -369,6 +369,145 @@ test("a snapshot restores the exact machine state", async function () {
   await page.close();
 });
 
+// ---- ACSI hard disks through the proxy ----
+
+const Hd = require("../../web/js/core/hd_image.js");
+
+function hdBytesExpr(label, files) {
+  return "Uint8Array.from(atob('" + Buffer.from(Hd.create({ sizeMB: 32, label: label, files: files || [] })).toString("base64") + "'),function(c){return c.charCodeAt(0);})";
+}
+const DRVBITS = "PCE_ST_APP.readMemory(0x4c2, 4).then(function(b){return ((b[0]<<24)|(b[1]<<16)|(b[2]<<8)|b[3])>>>0;})";
+
+test("hard disks: a disk mounted on the running machine waits for a restart, then TOS sees C:", async function () {
+  const page = await openPage();
+  await reachDesktop(page);
+  const r = await page.evaluate("PCE_ST_APP.mountHardDisk(0, " + hdBytesExpr("WEB", [{ name: "HELLO.TXT", data: "hi" }]) + ", 'web.img')");
+
+  assert.deepStrictEqual(r, { ok: true, pending: true });
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_APP.getHardDiskInfo(0)"), { disk: null, pending: { action: "mount", name: "web.img" } });
+  assert.strictEqual(await page.evaluate(DRVBITS), 0x3, "not seen before the restart");
+  await page.evaluate("PCE_ST_APP.powerCycle()");
+  await page.waitFor("PCE_ST_APP.getHardDiskInfo(0).disk !== null", 10000, "disk applied");
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_APP.getHardDiskInfo(0)"), { disk: { name: "web.img", size: 32 * 1024 * 1024, modified: false, writes: 0 }, pending: null });
+  await reachDesktop(page);
+  assert.strictEqual(await page.evaluate(DRVBITS), 0x7, "C: after the restart");
+  await noPageErrors(page);
+  await page.close();
+});
+
+test("hard disks: flushHardDisk returns the image, and an ejected disk is handed back at the restart", async function () {
+  const page = await openPage();
+  await page.evaluate("PCE_ST_APP.mountHardDisk(1, " + hdBytesExpr("BACK", [{ name: "A.TXT", data: "a" }]) + ", 'back.img').then(function(){ return PCE_ST_APP.reset(); })");
+  await page.waitFor("PCE_ST_APP.getHardDiskInfo(1).disk !== null", 10000, "disk applied");
+  const flushed = await page.evaluate("PCE_ST_APP.flushHardDisk(1).then(function(h){ return { name: h.name, size: h.bytes.length, head: Array.from(h.bytes.subarray(0x1c6, 0x1ca)) }; })");
+  assert.deepStrictEqual(flushed, { name: "back.img", size: 32 * 1024 * 1024, head: [1, 0x42, 0x47, 0x4d] }, "AHDI entry: exists, BGM");
+
+  await page.evaluate("window.__released = []; PCE_ST_APP.onHardDiskReleased(function(e){ window.__released.push({ unit: e.unit, name: e.name, size: e.bytes.length }); }); true");
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_APP.unmountHardDisk(1)"), { ok: true, pending: true });
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_APP.getHardDiskInfo(1).pending"), { action: "unmount" });
+  await page.evaluate("PCE_ST_APP.reset()");
+  await page.waitFor("window.__released.length === 1", 10000, "released event");
+  assert.deepStrictEqual(await page.evaluate("window.__released[0]"), { unit: 1, name: "back.img", size: 32 * 1024 * 1024 });
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_APP.getHardDiskInfo(1)"), { disk: null, pending: null });
+  await page.close();
+});
+
+test("hard disks: snapshots are refused while a hard disk is mounted or about to be", async function () {
+  const page = await openPage();
+  await page.evaluate("PCE_ST_APP.saveSnapshot().then(function(s){ window.__snap = s; return true; })");
+  await page.evaluate("PCE_ST_APP.mountHardDisk(0, " + hdBytesExpr("SNAP") + ", 'snap.img')");
+  const refused = "function(p){ return p.then(function(){ return 'accepted'; }, function(e){ return e.message; }); }";
+
+  assert.match(await page.evaluate("(" + refused + ")(PCE_ST_APP.saveSnapshot())"), /hard disk is mounted/, "pending mount");
+  await page.evaluate("PCE_ST_APP.reset()");
+  await page.waitFor("PCE_ST_APP.getHardDiskInfo(0).disk !== null", 10000, "disk applied");
+  assert.match(await page.evaluate("(" + refused + ")(PCE_ST_APP.saveSnapshot())"), /hard disk is mounted/, "mounted");
+  const hash = await page.evaluate("PCE_ST_APP.pause().then(function(){ return PCE_ST_APP.getStateHash(); })");
+  assert.match(await page.evaluate("(" + refused + ")(PCE_ST_APP.loadSnapshot(window.__snap))"), /hard disk is mounted/, "loading too");
+  assert.strictEqual(await page.evaluate("PCE_ST_APP.getStateHash()"), hash, "the refused load left the machine alone");
+  await page.close();
+});
+
+// ---- the hard-disk panel ----
+
+const HD_LIST = "PCE_ST_HD_LIBRARY.list().then(function(l){return l.map(function(d){return d.name;});})";
+function hdItemButton(name, cls) {
+  return "Array.from(document.querySelectorAll('#hardDiskPanel .hd-item')).filter(function(li){return li.querySelector('.hd-item-name').textContent===" + JSON.stringify(name) + ";})[0].querySelector('." + cls + "')";
+}
+
+test("the hard-disk panel: a blank disk is created, D: waits for C:, and mounting asks to restart", async function () {
+  const page = await openPage();
+  await page.evaluate("__click('btnHardDisks')");
+  assert.strictEqual(await page.evaluate("document.getElementById('hardDiskPanel').hidden"), false);
+  await page.evaluate("(function(){var p=document.getElementById('hardDiskPanel');p.querySelector('.hd-new-name').value='Work.img';p.querySelector('.hd-size').value='8';p.querySelector('.hd-create').click();return true;})()");
+  await page.waitFor(hdItemButton("Work.img", "hd-mount-c") + " !== undefined", 5000, "the disk is listed");
+  assert.deepStrictEqual(await page.evaluate(HD_LIST), ["Work.img"]);
+  assert.strictEqual(await page.evaluate("PCE_ST_HD_LIBRARY.list().then(function(l){return l[0].size;})"), 8 * 1024 * 1024);
+  assert.strictEqual(await page.evaluate(hdItemButton("Work.img", "hd-mount-d") + ".disabled"), true, "D: is not offered while C: is empty");
+
+  await page.evaluate(hdItemButton("Work.img", "hd-mount-c") + ".click()");
+  await page.waitFor("document.querySelector('#hardDiskPanel .hd-restart-dialog').open", 5000, "the restart dialog");
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_APP.getHardDiskInfo(0).pending"), { action: "mount", name: "Work.img" });
+  assert.match(await page.evaluate("document.querySelector('#hardDiskPanel .hd-restart-text').textContent"), /C: when the machine restarts/);
+  await page.evaluate("document.querySelector('#hardDiskPanel .hd-restart-now').click()");
+  await page.waitFor("PCE_ST_APP.getHardDiskInfo(0).disk && PCE_ST_APP.getHardDiskInfo(0).disk.name === 'Work.img'", 15000, "C: after the restart");
+  assert.strictEqual(await page.evaluate("document.querySelector('#hardDiskPanel .hd-restart-dialog').open"), false);
+  await reachDesktop(page);
+  assert.strictEqual(await page.evaluate(DRVBITS), 0x7, "TOS sees C:");
+
+  // With C: in place, a second disk can go to D:; then C: cannot be emptied before D:.
+  await page.evaluate("(function(){var p=document.getElementById('hardDiskPanel');p.querySelector('.hd-new-name').value='Data.img';p.querySelector('.hd-create').click();return true;})()");
+  await page.waitFor(hdItemButton("Data.img", "hd-mount-d") + " !== undefined && !" + hdItemButton("Data.img", "hd-mount-d") + ".disabled", 5000, "D: offered");
+  await page.evaluate(hdItemButton("Data.img", "hd-mount-d") + ".click()");
+  await page.waitFor("document.querySelector('#hardDiskPanel .hd-restart-dialog').open", 5000, "the restart dialog again");
+  await page.evaluate("document.querySelector('#hardDiskPanel .hd-restart-later').click()");
+  await page.waitFor("document.querySelector('#hardDiskPanel .hd-unit[data-unit=\"0\"] .hd-unmount').disabled", 5000, "C: locked");
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_APP.getHardDiskInfo(1)"), { disk: null, pending: { action: "mount", name: "Data.img" } }, "Later leaves it pending");
+
+  // The snapshot panel explains why it cannot save.
+  await page.evaluate("document.querySelector('#snapshotPanel .snapshot-save-btn').click()");
+  await page.waitFor("/hard disk/.test(document.querySelector('#snapshotPanel .snapshot-status').textContent)", 5000, "snapshot refused");
+  await noPageErrors(page);
+  await page.close();
+});
+
+test("a guest write to C: is saved in the hard-disk library once the guest is quiet", async function () {
+  const page = await openPage();
+  const img = Buffer.from(Hd.create({ sizeMB: 32, label: "GUEST", files: [{ name: "HELLO.TXT", data: "hello" }] }));
+  await page.evaluate("PCE_ST_HD_LIBRARY.add('Guest.img', Uint8Array.from(atob('" + img.toString("base64") + "'),function(c){return c.charCodeAt(0);}))" +
+    ".then(function(d){ window.__hid = d.id; return PCE_ST_HD_UI.mount(0, d.id); }).then(function(){ return PCE_ST_APP.powerCycle(); })");
+  await page.waitFor("PCE_ST_APP.getHardDiskInfo(0).disk !== null", 15000, "C: attached");
+  await reachDesktop(page);
+  // Open C: and create a folder named X, with the clock stopped between inputs.
+  await page.evaluate("(async function(){var A=PCE_ST_APP;await A.pause();var f=function(n){return A.stepFrames(n);};await f(400);" +
+    "for(var i=0;i<5;i++){A.mouse(-25,-32,0);await f(2);} A.mouse(0,-2,0); await f(8);" +
+    "for(var k=0;k<2;k++){A.mouse(0,0,1);await f(2);A.mouse(0,0,0);await f(3);} await f(200);" +
+    "var press=async function(c){A.onKeyDown(c);await f(4);A.onKeyUp(c);await f(4);};" +
+    "A.onKeyDown('ControlLeft'); await f(3); await press('KeyN'); A.onKeyUp('ControlLeft'); await f(60);" +
+    "await press('KeyX'); await press('Enter'); await f(300); await A.start(); return true;})()");
+  const names = "PCE_ST_HD_LIBRARY.get(window.__hid).then(function(r){return PCE_STHardDisk.listRoot(r.bytes).map(function(e){return e.name;}).sort().join();})";
+  await page.waitFor(names + ".then(function(n){return n === 'HELLO.TXT,X';})", 20000, "the library holds the folder");
+  await page.waitFor("PCE_ST_APP.getHardDiskInfo(0).disk.modified === false", 5000, "nothing left unsaved");
+  await page.close();
+});
+
+test("hard disks in C: and D: come back after a reload, attached before the machine starts", async function () {
+  const page = await openPage();
+  const bytes = function (label) { return "Uint8Array.from(atob('" + Buffer.from(Hd.create({ sizeMB: 8, label: label })).toString("base64") + "'),function(c){return c.charCodeAt(0);})"; };
+  await page.evaluate("(async function(){var L=PCE_ST_HD_LIBRARY;var c=await L.add('Keep C.img'," + bytes("KC") + ");var d=await L.add('Keep D.img'," + bytes("KD") + ");" +
+    "await PCE_ST_HD_UI.mount(0,c.id);await PCE_ST_HD_UI.mount(1,d.id);return true;})()");
+  assert.deepStrictEqual(await page.evaluate("PCE_ST_HD_LIBRARY.getMounts().then(function(m){return m.map(Boolean);})"), [true, true]);
+  await page.sleep(300);                       // let IndexedDB finish
+  await page.close(true);
+
+  const again = await openPage();
+  assert.deepStrictEqual(await again.evaluate("[PCE_ST_APP.getHardDiskInfo(0).disk.name, PCE_ST_APP.getHardDiskInfo(1).disk.name, PCE_ST_APP.getHardDiskInfo(0).pending, PCE_ST_APP.getHardDiskInfo(1).pending]"),
+    ["Keep C.img", "Keep D.img", null, null], "attached at once, no restart pending");
+  await reachDesktop(again);
+  assert.strictEqual(await again.evaluate(DRVBITS), 0xf, "TOS sees C: and D: on the first boot");
+  await again.close();
+});
+
 test("clicking the screen captures the mouse (Pointer Lock) and the mouse button toggles it", async function () {
   const page = await openPage();
   await reachDesktop(page);

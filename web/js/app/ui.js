@@ -244,10 +244,12 @@
 
     const snapshotPanel = $("snapshotPanel");
     const btnSnapshots = $("btnSnapshots");
+    const hardDiskPanel = $("hardDiskPanel");
+    const btnHardDisks = $("btnHardDisks");
 
     // On a phone the tools column is a full-screen sheet with a backdrop, one panel at a time.
     function updateToolsSheet() {
-      const sheet = (!diskLibraryPanel.hidden || !snapshotPanel.hidden) && isMobileViewport();
+      const sheet = (!diskLibraryPanel.hidden || !snapshotPanel.hidden || !hardDiskPanel.hidden) && isMobileViewport();
       document.body.classList.toggle("mobile-panel-open", sheet);
       if (sheet) mobilePanelBackdrop.hidden = false;
       else if (mobileToolsSheet.hidden) mobilePanelBackdrop.hidden = true;
@@ -263,13 +265,19 @@
 
     function setLibraryPanelVisible(visible) {
       setToolPanel(diskLibraryPanel, btnDiskLibrary, visible);
-      if (visible && isMobileViewport()) setToolPanel(snapshotPanel, btnSnapshots, false);
+      if (visible && isMobileViewport()) { setToolPanel(snapshotPanel, btnSnapshots, false); setToolPanel(hardDiskPanel, btnHardDisks, false); }
       updateToolsSheet();
     }
 
     function setSnapshotPanelVisible(visible) {
       setToolPanel(snapshotPanel, btnSnapshots, visible);
-      if (visible && isMobileViewport()) setToolPanel(diskLibraryPanel, btnDiskLibrary, false);
+      if (visible && isMobileViewport()) { setToolPanel(diskLibraryPanel, btnDiskLibrary, false); setToolPanel(hardDiskPanel, btnHardDisks, false); }
+      updateToolsSheet();
+    }
+
+    function setHardDiskPanelVisible(visible) {
+      setToolPanel(hardDiskPanel, btnHardDisks, visible);
+      if (visible && isMobileViewport()) { setToolPanel(diskLibraryPanel, btnDiskLibrary, false); setToolPanel(snapshotPanel, btnSnapshots, false); }
       updateToolsSheet();
     }
 
@@ -350,6 +358,14 @@
     // follows the result.
     btnDiskLibrary.addEventListener("click", function () { setLibraryPanelVisible(!diskLibraryPanel.hidden); });
     btnSnapshots.addEventListener("click", function () { setSnapshotPanelVisible(snapshotPanel.hidden); });
+    btnHardDisks.addEventListener("click", function () { setHardDiskPanelVisible(hardDiskPanel.hidden); });
+
+    // Hard disks (C:, D:): their own library and panel. The remembered disks are attached
+    // before the machine starts (see the start-up code at the end).
+    const hdLibrary = PCE_STHardDiskLibrary.create();
+    window.PCE_ST_HD_LIBRARY = hdLibrary;
+    const hdUi = PCE_STHardDiskUI.init({ app: app, library: hdLibrary, panel: hardDiskPanel });
+    window.PCE_ST_HD_UI = hdUi;
 
     PCE_STRemoteSyncUI.init({
       app: { getDiskLibrary: function () { return library; } },
@@ -1063,6 +1079,7 @@
       if (document.body.classList.contains("mobile-panel-open")) {
         if (!diskLibraryPanel.hidden) btnDiskLibrary.click();
         if (!snapshotPanel.hidden) setSnapshotPanelVisible(false);
+        if (!hardDiskPanel.hidden) setHardDiskPanelVisible(false);
       }
     });
     document.querySelectorAll("[data-mobile-proxy]").forEach(function (button) {
@@ -1084,6 +1101,7 @@
     try {
       await app.ready;
       updateStatus();
+      await hdUi.restoreMounts().catch(function (err) { console.error("Hard disks unavailable:", err); });
       if (app.hasRom()) runPauseRequest("start", function () { return app.start(); });
     } catch (err) {
       romFailure = err.message;

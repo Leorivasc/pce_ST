@@ -19,6 +19,7 @@ web/
     app/gamepad.js         physical gamepad polling (PCE_STGamepad)
     (ui.js also maps the arrow keys + Left Ctrl to the joystick: "keyboard joystick", pref pce_st_key_joystick)
     app/snapshot_ui.js     snapshot panel (PCE_STSnapshotUI)
+    app/harddisk_ui.js     hard-disk panel, C: and D: (PCE_STHardDiskUI)
     app/disk_library_ui.js floppy library panel (PCE_STDiskLibraryUI)
     app/pce_st.js          entry point
     core/app_proxy.js      main-thread side of the machine (PCE_STAppProxy)
@@ -26,6 +27,8 @@ web/
     core/keymap.js         KeyboardEvent.code -> PCE key names
     core/disk_library.js   floppy library (IndexedDB), library_package.js, library_archive.js
     core/rom_library.js    ROM library (IndexedDB, PCE_STRomLibrary)
+    core/hd_library.js     hard-disk library (IndexedDB pce_st_hd_library, PCE_STHardDiskLibrary)
+    core/hd_image.js       ACSI hard-disk images: AHDI + FAT16 builder and reader (PCE_STHardDisk)
     core/snapshot_codec.js snapshot file container (PCE_STSnapshot)
     core/st_image.js       FAT12 floppy builder and verifier (PCE_STImage)
     core/stx_convert.js    Pasti .stx to PRI conversion, sector and raw views (PCE_STStx)
@@ -71,8 +74,8 @@ returns the machine. Events (`onEvent`): `{type: "state", state}`,
 | Method | Description |
 |---|---|
 | `start()` / `pause()` / `isRunning()` / `isReady()` | Run control. `start` needs a ROM. |
-| `reset()` | Hardware reset (RAM is kept, like the ST's reset button). |
-| `powerCycle()` | A brand-new machine: RAM is cleared; floppies stay in their drives (their changes are saved first). The toolbar's reset button uses this. |
+| `reset()` | Hardware reset (RAM is kept, like the ST's reset button). Hard-disk changes waiting for a restart are applied first. |
+| `powerCycle()` | A brand-new machine: RAM is cleared; floppies and hard disks stay (their changes are saved first), and hard-disk changes waiting for a restart are applied. The toolbar's reset button uses this. |
 | `configure({mono, ramKB, model})` | New hardware; it restarts the machine. |
 | `loadRom(bytes)` / `hasRom()` | ROM image (192K); it takes effect at the next power cycle. |
 | `setTurbo(on)` / `getTurbo()` | Maximum speed. Audio is muted while it is on. |
@@ -83,15 +86,16 @@ returns the machine. Events (`onEvent`): `{type: "state", state}`,
 | `joystick({up, down, left, right, fire})` | Sets the stick and fire button (missing = released); only changes are sent. Ignored while the mode is off, so digits are never typed by accident. |
 | `getJoystickState()` | `{enabled, port1}`: the IKBD's state of port 1 (bit 0 up, 1 down, 2 left, 3 right, 7 fire). |
 | `mountFloppy(drive, bytes, name)` / `unmountFloppy(drive)` / `flushFloppy(drive)` | A: = 0, B: = 1. `flushFloppy` saves the guest's changes and returns `{name, bytes}`. |
-| `saveSnapshot()` / `loadSnapshot(snap)` | Full machine state by dumping WASM memory (see `CORE_API.md`). |
+| `mountHardDisk(unit, bytes, name)` / `unmountHardDisk(unit)` / `flushHardDisk(unit)` / `getHardDiskInfo(unit)` | ACSI hard disks: C: = 0, D: = 1, raw images of 512-byte sectors up to 32 MB. TOS only looks for hard disks when it boots: on a machine that has already run, mounting and unmounting return `{ok, pending: true}` and take effect at the next `reset()` or `powerCycle()`; the disk that leaves then comes back in a `hardDiskReleased` event (`onHardDiskReleased` on the proxy: `{unit, name, bytes, modified}`). Guest writes reach the image at once; `flushHardDisk` returns `{name, bytes}` and clears `modified`. TOS letters the disks it finds in order, so a disk in D: alone shows as C:. |
+| `saveSnapshot()` / `loadSnapshot(snap)` | Full machine state by dumping WASM memory (see `CORE_API.md`). Both are refused (`HardDiskMountedError`) while a hard disk is mounted or waiting to be: the snapshot does not hold the disk. |
 | `readMemory(addr, len)` / `writeMemory(addr, bytes)` / `getRegisters()` | Debugging. `writeMemory` accepts a `Uint8Array`, an `ArrayBuffer` or an array of bytes. |
 | `stepFrames(n)` / `getStateHash()` / `captureScreenshot()` / `getCounters()` | Automation: deterministic stepping while paused, state digest, `{width, height, rgb}`, clock/frames. |
-| `getState()` | `{ready, running, turbo, audioEnabled, joystick, crtEnabled, romLoaded, config, video, backend, floppies}` |
+| `getState()` | `{ready, running, turbo, audioEnabled, joystick, crtEnabled, romLoaded, config, video, backend, floppies, hardDisks}`; each hard disk is `{disk, pending}` as `getHardDiskInfo` returns it; `disk` also carries `writes`, the guest's write commands since it was attached |
 
 `PCE_STAppProxy` (main thread, `app_proxy.js`) exposes the same method names; the
 ones that return data return promises. Extra members: `ready` (promise),
-`onStateChange/onStats/onLog/onError/onDiskActivity`, and synchronous getters (`getState`,
-`getVideoSize`, `getStats`, `hasMountedFloppy`, `getFloppyInfo`,
+`onStateChange/onStats/onLog/onError/onDiskActivity/onHardDiskReleased`, and synchronous getters (`getState`,
+`getVideoSize`, `getStats`, `hasMountedFloppy`, `getFloppyInfo`, `getHardDiskInfo`,
 `getAudioStatus`, ...). `window.PCE_ST_APP` is the live proxy (used by tests and
 the future automation API).
 
@@ -229,6 +233,19 @@ value played since the last report; 0 = exact silence). The proxy creates the
   the monitor/memory selectors follow the snapshot and no library entry counts as
   mounted (the machine holds the snapshot's floppies; nothing is written back to
   the library until a floppy is mounted from it again).
+- **Hard-disk panel** (server button; `PCE_STHardDiskUI`, library `window.PCE_ST_HD_LIBRARY`,
+  panel API `window.PCE_ST_HD_UI`): units C: and D:, the disks of the hard-disk library (IndexedDB
+  `pce_st_hd_library`: one copy per disk, no revisions; it also remembers what is in each unit),
+  *Create* (blank AHDI/FAT16 disk of 8, 16 or 32 MB), *Upload*, and per disk *C:*, *D:*, *Download*,
+  *Delete*. Rules (enforced by the library): D: only while C: holds a disk, C: cannot be emptied
+  before D:, one disk in one unit, a mounted disk cannot be deleted. Mounting or unmounting on a
+  running machine leaves the change pending (see `PCE_STApp`) and opens a dialog: *Restart now*
+  (power cycle) or *Later*. At page load the remembered disks are attached after the machine is
+  created and **before** `start()`, so they are there on the first boot with no restart. The
+  guest's writes are saved into the library when the disk's write counter has not moved for 3 s
+  (checked every second), when the disk leaves the machine (`onHardDiskReleased`), before a
+  download, and on `pagehide` (best effort). The snapshot panel shows the app's refusal while a
+  hard disk is mounted.
 - **Gamepad**: any connected pad (Gamepad API, standard mapping or plain axes)
   drives the joystick: left stick or d-pad for directions, any face button fires.
   Using a pad turns the machine's joystick mode on even if the on-screen joystick

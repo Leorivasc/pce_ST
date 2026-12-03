@@ -121,6 +121,9 @@ both choices are remembered.
 | Gamepad | Shows the on-screen joystick (port 1). |
 | Keyboard with arrows | **Keyboard joystick** (remembered): the arrow keys and **Left Ctrl** act as the stick and the fire button of port 1, and are not sent to the ST as keys. Turning it on switches the joystick mode on. |
 | Keyboard | Shows the on-screen Atari ST keyboard. |
+| Camera | Shows the snapshot panel (quick slot, export and import). |
+| Drive | Shows the floppy library (A: and B:). |
+| Server | Shows the **hard disks** (C: and D:). |
 | Down arrow (right end) | Shows **Monitor** (mono 640×400 or color 320×200), **Memory** (512K to 4 MB) and **Theme**. Changing monitor or memory restarts the machine. |
 
 - **Mouse**: click the screen to capture it (Pointer Lock); `Esc` releases it.
@@ -150,6 +153,17 @@ both choices are remembered.
 - **Floppies**: whatever the program writes to A: stays in memory; use the
   download button to get the updated image. Mounting another image replaces the
   previous one **without downloading** anything that was modified: save first.
+- **Hard disks** (ACSI, C: and D:, up to 32 MB each): the server button opens their panel.
+  **Create** makes a blank, formatted disk (8, 16 or 32 MB) in the hard-disk library;
+  **Upload** adds an image (raw, 512-byte sectors). **C:** and **D:** mount a disk; D: is only
+  offered once C: holds a disk (TOS letters the disks it finds in order, so a disk in D: alone
+  would show as C:), and C: cannot be emptied before D:. TOS only looks for hard disks when it
+  starts: mounting or unmounting on a running machine asks to **restart now** or later (the
+  reset button). What the program writes reaches the disk at once and is saved in the library
+  a few seconds after it stops writing. The library keeps one copy of each disk: there is
+  **no history** of earlier versions (download one to keep it). Snapshots cannot be saved or
+  restored while a hard disk is mounted. EmuTOS reads these disks by itself; an Atari TOS
+  needs a hard-disk driver installed on the disk.
 - **Status line** (bottom left of the screen): fps, speed relative to real time
   and video size. In monochrome at 1× it should read ~71 fps and ~1.00x.
 - **URL option**: `?crt=0` / `?crt=1` forces the CRT filter for that session.
@@ -159,11 +173,11 @@ both choices are remembered.
 ## Tests
 
 ```bash
-node tests/core/core.test.js        # core in Node: 28 tests, ~1 min
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image; do node tests/library/$t.test.js || break; done   # library, ~10 s
-node tests/automation/headless.test.js  # automation API: 13 tests, ~1 min
+node tests/core/core.test.js        # core in Node: 29 tests, ~1.5 min
+for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library; do node tests/library/$t.test.js || break; done   # library, ~10 s
+node tests/automation/headless.test.js  # automation API: 19 tests, ~2 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js  # page in real Chrome: 43 tests, ~1-2 min
+node tests/browser/browser.test.js  # page in real Chrome: 49 tests, ~2 min
 ```
 
 - All but the library suite need `scripts/build-core.sh` to have been run first.

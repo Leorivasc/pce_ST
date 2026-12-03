@@ -335,6 +335,14 @@ test("hard disks: EmuTOS sees unit 0 as C: and unit 1 as D:", async function () 
   writePng(path.join(OUT, "harddisk.png"), v.width, v.height, v.rgb);
 });
 
+test("hard disks: a disk in unit 1 alone is C: (TOS letters the partitions it finds in order)", async function () {
+  const core = await createCore();
+  assert.strictEqual(core.attachHd(1, hdImage("ONLYD")), 0);
+  core.stepFrames(BOOT_FRAMES);
+
+  assert.strictEqual(drvbits(core), 0x7, "C:, not D:");
+});
+
 test("hard disks: TOS lists the files of the image in the C: window", async function () {
   const withFiles = await bootWithHardDisks([hdImage("ONE", [{ name: "HELLO.TXT", data: "hello" }, { name: "DATA.BIN", data: Buffer.alloc(3000, 7) }])]);
   const before = withFiles.video();

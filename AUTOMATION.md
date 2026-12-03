@@ -44,10 +44,10 @@ links included); the MCP server turns it on by default.
 
 | Group | Action | Arguments → result |
 |---|---|---|
-| system | `boot` | `{ model, mono, ramKB, rom: {path\|base64}, time }` → state. Restarts the machine; mounted floppies stay. |
-| | `reset` | Hardware reset. |
+| system | `boot` | `{ model, mono, ramKB, rom: {path\|base64}, time }` → state. Restarts the machine; mounted floppies and hard disks stay, and hard-disk changes waiting for a restart are applied. |
+| | `reset` | Hardware reset (also applies hard-disk changes waiting for a restart). |
 | | `run` | a duration → `{ advancedCycles, state }` |
-| | `getState` | `{ booted, config, rom, clock, seconds, frame, video, hash, registers, floppies {A,B}, joystick, keysDown }` |
+| | `getState` | `{ booted, config, rom, clock, seconds, frame, video, hash, registers, floppies {A,B}, hardDisks {C,D}, joystick, keysDown }`. A hard disk is `{ disk: {name, size, modified} \| null, pending: null \| {action: "mount", name} \| {action: "unmount"} }`. |
 | | `getCapabilities` | versions, formats and the action list |
 | | `getLog` | the core's recent messages |
 | media | `mountFloppy` | `{ drive: "A"\|"B", path\|base64\|bytes, name }`. `.st` as is, `.stx` (Pasti) as is but read-only (`readOnly: true`; `readFloppy` returns the original bytes and `listFiles`/`readFile` fail with `unsupported_format`), `.msa` converted, `.prg` wrapped in a generated floppy. |
@@ -56,6 +56,11 @@ links included); the MCP server turns it on by default.
 | | `readFloppy` | `{ drive, out }` → image bytes (or written to `out`) with `sha256`; includes the guest's changes. |
 | | `listFiles` | `{ drive, folder }` → label and entries (FAT12). |
 | | `readFile` | `{ drive, path, asText }` |
+| | `mountHardDisk` | `{ unit: "C"\|"D", path\|base64\|bytes, name }`: a raw ACSI image (512-byte sectors, up to 32 MB). Before the machine has run it is mounted at once; on a running machine it waits for `reset` or `boot` (`pending: true`), because TOS only looks for hard disks at boot. TOS letters the disks it finds in order: a disk in D: alone shows as C:. |
+| | `createHardDisk` | `{ sizeMB (5-32, default 32), label, files: [{name, path\|base64}], unit, name }`: a blank AHDI/FAT16 disk with files in its root; mounted if `unit` is given, else returned. |
+| | `ejectHardDisk` | `{ unit }`; on a running machine the disk stays (and can be read) until `reset` or `boot`. |
+| | `readHardDisk` | `{ unit, out }` → image bytes with the guest's writes (they reach the image at once) and `sha256`; clears `modified`. |
+| | `listHardDiskFiles` | `{ unit }` → entries of the first partition's root directory. |
 | input | `key` | `{ key: "KeyA"\|"Enter"\|PCE name, action: "tap"\|"press"\|"release", hold, after }` |
 | | `typeText` | `{ text, hold, gap }` (US layout; Shift is handled) |
 | | `mouse` | `{ dx, dy, buttons, after }` relative |
@@ -70,10 +75,10 @@ links included); the MCP server turns it on by default.
 | | `runUntilStable` | `{ stableFrames, maxFrames, minDarkPercent }`: waits for a still screen. The mono EmuTOS desktop is ~48 % dark. |
 | artifacts | `captureScreenshot` | `{ out }` → PNG, `width`, `height`, `sha256`, `darkPixelPercent` |
 | | `captureAudio` | a duration, `{ out }` → WAV, `peak`, `rate` |
-| | `saveSnapshot`, `loadSnapshot` | `.pcestsnap` bytes, the same format as the page's snapshots |
+| | `saveSnapshot`, `loadSnapshot` | `.pcestsnap` bytes, the same format as the page's snapshots. Refused (`hard_disk_mounted`) while a hard disk is mounted or waiting to be: a snapshot does not hold the disk, and a machine state meeting a disk that changed since would corrupt it. |
 
 Errors are exceptions with a `code` (`not_booted`, `bad_arguments`, `no_floppy`,
-`not_found`, `path_denied`, ...).
+`no_hard_disk`, `hard_disk_mounted`, `not_found`, `path_denied`, ...).
 
 ## MCP
 
@@ -104,4 +109,4 @@ Registering it in a client (for example Claude Code, `.mcp.json` at the project 
 
 Driving the page that is open in a browser (the MCP server runs its own headless
 machine), breakpoints and single-stepping (PCE has a debugger the glue does not
-export yet), `.dim`/ACSI images.
+export yet), `.dim` images, folders below the root in `listHardDiskFiles`.

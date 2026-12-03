@@ -154,6 +154,9 @@
               <button id="btnDiskLibrary" class="toggle-btn" title="Show the floppy library (A: and B:)." aria-label="Show the floppy library." aria-pressed="false">
                 <i class="fa-solid fa-hard-drive"></i>
               </button>
+              <button id="btnHardDisks" class="toggle-btn" title="Show the hard disks (C: and D:)." aria-label="Show the hard disks." aria-pressed="false">
+                <i class="fa-solid fa-server"></i>
+              </button>
             </div>
           </div>
           <div class="layoutSchemeControls" role="group" aria-label="Presentation layout">
@@ -469,6 +472,54 @@
           <span class="snapshot-status">Ready.</span>
         </div>
       </section>
+      <section id="hardDiskPanel" class="snapshotPanel hardDiskPanel" hidden aria-label="Hard disks">
+        <div class="snapshot-titlebar">
+          <i class="fa-solid fa-server snapshot-title-icon"></i>
+          <span class="snapshot-title-text">Hard disks</span>
+          <span class="snapshot-title-meta">ACSI C: and D:, up to 32 MB</span>
+        </div>
+        <div class="snapshot-toolbar">
+          <label class="snapshot-label" for="hdNewName">New</label>
+          <input id="hdNewName" class="hd-new-name" type="text" value="Hard disk.img" maxlength="64" aria-label="Name of the new hard disk" />
+          <select class="hd-size" aria-label="Size of the new hard disk">
+            <option value="8">8 MB</option>
+            <option value="16">16 MB</option>
+            <option value="32" selected>32 MB</option>
+          </select>
+          <button type="button" class="snapshot-btn hd-create" title="Create a blank, formatted hard disk (FAT16) in the library.">Create</button>
+          <span class="snapshot-toolbar-sep"></span>
+          <button type="button" class="snapshot-btn hd-upload" title="Add a hard-disk image (raw, 512-byte sectors, up to 32 MB) to the library.">
+            <i class="fa-solid fa-upload" aria-hidden="true"></i>&nbsp;Upload
+          </button>
+          <input type="file" class="hd-upload-input" hidden />
+        </div>
+        <div class="snapshot-body hd-units">
+          <div class="snapshot-card hd-unit" data-unit="0">
+            <div class="snapshot-card-label">C:</div>
+            <div class="snapshot-card-value hd-unit-name is-empty">Empty</div>
+            <div class="snapshot-card-meta hd-unit-meta">No disk.</div>
+            <button type="button" class="snapshot-btn hd-unmount" disabled>Unmount</button>
+          </div>
+          <div class="snapshot-card hd-unit" data-unit="1">
+            <div class="snapshot-card-label">D:</div>
+            <div class="snapshot-card-value hd-unit-name is-empty">Empty</div>
+            <div class="snapshot-card-meta hd-unit-meta">Mount a disk in C: first.</div>
+            <button type="button" class="snapshot-btn hd-unmount" disabled>Unmount</button>
+          </div>
+        </div>
+        <ul class="hd-list" aria-label="Hard disks in the library"></ul>
+        <div class="snapshot-statusbar">
+          <span class="hd-status snapshot-status">Ready.</span>
+        </div>
+        <dialog class="hd-restart-dialog" aria-labelledby="hdRestartTitle">
+          <h2 id="hdRestartTitle">Restart the machine?</h2>
+          <p class="hd-restart-text"></p>
+          <div class="hd-restart-actions">
+            <button type="button" class="snapshot-btn hd-restart-now">Restart now</button>
+            <button type="button" class="snapshot-btn hd-restart-later">Later</button>
+          </div>
+        </dialog>
+      </section>
       </div>
       <div id="inputPanelRow" class="inputPanelRow">
         <section id="joystickPanel" class="joystickPanel" hidden aria-label="On-screen joystick">
@@ -523,6 +574,7 @@
         <button type="button" data-mobile-proxy="toolbarRom"><i class="fa-solid fa-microchip"></i><span>ROM</span></button>
         <button type="button" data-mobile-proxy="btnDiskLibrary"><i class="fa-solid fa-hard-drive"></i><span>Library</span></button>
         <button type="button" data-mobile-proxy="btnSnapshots"><i class="fa-solid fa-camera-retro"></i><span>Snapshots</span></button>
+        <button type="button" data-mobile-proxy="btnHardDisks"><i class="fa-solid fa-server"></i><span>Hard disks</span></button>
         <button type="button" data-mobile-proxy="toolbarDiskOpen"><i class="fa-solid fa-floppy-disk"></i><span>Floppy A:</span></button>
         <button type="button" data-mobile-proxy="btnSaveFloppy"><i class="fa-solid fa-download"></i><span>Save A:</span></button>
       </div>
@@ -563,12 +615,15 @@
     <script src="js/core/st_image.js"></script>
     <script src="js/core/snapshot_codec.js"></script>
     <script src="js/core/rom_library.js"></script>
+    <script src="js/core/hd_image.js"></script>
+    <script src="js/core/hd_library.js"></script>
     <script src="js/core/library_archive.js"></script>
     <script src="js/core/library_package.js"></script>
     <script src="js/core/disk_library.js"></script>
     <script src="js/app/keyboard.js"></script>
     <script src="js/app/disk_library_ui.js"></script>
     <script src="js/app/snapshot_ui.js"></script>
+    <script src="js/app/harddisk_ui.js"></script>
     <script src="js/app/remote_workspace.js"></script>
     <script src="js/app/remote_library.js"></script>
     <script src="js/app/remote_sync_ui.js"></script>

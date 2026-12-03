@@ -17,6 +17,7 @@
   const STATS_INTERVAL_MS = 500;
   const TURBO_PAINT_INTERVAL_MS = 100;  // at maximum speed the picture is refreshed 10 times a second
   const DEFAULT_CONFIG = { model: "st", mono: true, ramKB: 1024 };
+  const HD_MAX_BYTES = 32 * 1024 * 1024;  // ACSI hard-disk images (see js/core/hd_image.js)
 
   function withStr(M, text, fn) {
     const n = M.lengthBytesUTF8(text) + 1;
@@ -60,6 +61,11 @@
     let lastStats = null;
     let disposed = false;
     const floppies = [null, null];     // { name, bytes } for A: and B:
+    // ACSI hard disks in C: (unit 0) and D: (unit 1): { name, bytes, baseWrites, dirty }. TOS
+    // only looks for them when it boots, so a change on a running machine waits in hdPending
+    // (undefined = none, null = eject, { name, bytes } = mount) until reset() or powerCycle().
+    const hardDisks = [null, null];
+    const hdPending = [undefined, undefined];
 
     // ---- state reporting ----
 
@@ -79,6 +85,7 @@
           if (!f) return null;
           return { name: f.name, size: f.bytes.length, modified: isModified(drive), readOnly: isStx(f) };
         }),
+        hardDisks: [hdInfo(0), hdInfo(1)],
       };
     }
 
@@ -216,6 +223,67 @@
       try { f.bytes = new Uint8Array(M.FS.readFile(floppyFile(drive))); } catch (e) { /* keep the old bytes */ }
     }
 
+    // ---- hard disks ----
+    // The core writes every guest sector to the image file at once, so the file is always the
+    // current disk; nothing needs flushing. The write counter tells whether it changed.
+
+    function hdFile(unit) { return "/disks/hd" + unit + ".img"; }
+    function machineStarted() { return !!M && M._pce_st_clock_count() > 0; }
+
+    function attachHd(unit) {
+      const h = hardDisks[unit];
+      if (!h) return M._pce_st_hd_detach(unit);
+      try { M.FS.mkdir("/disks"); } catch (e) { /* already exists */ }
+      M.FS.writeFile(hdFile(unit), h.bytes);
+      h.baseWrites = 0;                  // attaching starts the core's write counter again
+      return withStr(M, hdFile(unit), function (p) { return M._pce_st_hd_attach(unit, p); });
+    }
+
+    function pullHd(unit) {
+      const h = hardDisks[unit];
+      if (!M || !h) return;
+      const writes = M._pce_st_hd_writes(unit);
+      if (writes !== h.baseWrites) { h.dirty = true; h.baseWrites = writes; }
+      try { h.bytes = new Uint8Array(M.FS.readFile(hdFile(unit))); } catch (e) { /* keep the old bytes */ }
+    }
+
+    function hdModified(unit) {
+      const h = hardDisks[unit];
+      return !!h && (h.dirty || (!!M && M._pce_st_hd_writes(unit) !== h.baseWrites));
+    }
+
+    function hdInfo(unit) {
+      const h = hardDisks[unit], p = hdPending[unit];
+      return {
+        // writes: the guest's write commands since the disk was attached (the page saves
+        // the disk once it stops changing).
+        disk: h ? { name: h.name, size: h.bytes.length, modified: hdModified(unit), writes: M ? M._pce_st_hd_writes(unit) : 0 } : null,
+        pending: p === undefined ? null : p === null ? { action: "unmount" } : { action: "mount", name: p.name },
+      };
+    }
+
+    // Applies the changes waiting for a restart. The disk that leaves is handed to the page
+    // (a "hardDiskReleased" event with its final bytes) so that it can be kept.
+    function applyPendingHd() {
+      for (let u = 0; u < 2; u++) {
+        if (hdPending[u] === undefined) continue;
+        pullHd(u);
+        const old = hardDisks[u], next = hdPending[u];
+        hardDisks[u] = next ? { name: next.name, bytes: next.bytes, baseWrites: 0, dirty: false } : null;
+        hdPending[u] = undefined;
+        if (M) attachHd(u);
+        if (old) emit({ type: "hardDiskReleased", hardDisk: { unit: u, name: old.name, bytes: old.bytes, modified: old.dirty } });
+      }
+    }
+
+    function refuseWithHardDisks() {
+      if (hardDisks[0] || hardDisks[1] || hdPending[0] || hdPending[1]) {
+        const err = new Error("Snapshots are not available while a hard disk is mounted: unmount it and restart the machine first.");
+        err.name = "HardDiskMountedError";
+        throw err;
+      }
+    }
+
     function disposeCore() {
       emptySince[0] = emptySince[1] = -1;
       M = null;
@@ -225,6 +293,8 @@
     async function bootCore() {
       const token = ++bootToken;
       for (let d = 0; d < 2; d++) pullFloppy(d);
+      for (let u = 0; u < 2; u++) pullHd(u);
+      applyPendingHd();
       disposeCore();
       if (!rom) { emitState(); return false; }
       const module = await root.PCE_STCoreFactory({
@@ -249,6 +319,7 @@
       keyCache = Object.create(null);
       budgetMs = 0;
       for (let d = 0; d < 2; d++) if (floppies[d]) mountIntoCore(d);
+      for (let u = 0; u < 2; u++) if (hardDisks[u] && attachHd(u) !== 0) emit({ type: "log", text: "The hard disk in " + "CD"[u] + ": could not be attached" });
       paint();
       emitState();
       return true;
@@ -310,7 +381,7 @@
         emit({ type: "stats", stats: lastStats });
         // Tell the page about unsaved floppy changes, every tick while there are any (a write
         // right after a save must not be missed) and when they stop.
-        const modifiedNow = floppies.map(function (f, d) { return isModified(d); }).join();
+        const modifiedNow = floppies.map(function (f, d) { return isModified(d); }).concat([hdModified(0), hdModified(1)]).join();
         if (modifiedNow !== lastModified || modifiedNow.indexOf("true") >= 0) { lastModified = modifiedNow; emitState(); }
         stats = { windowStart: now, frames: 0, emulatedMs: 0 };
       }
@@ -367,7 +438,16 @@
       pause: function () { setRunning(false); return true; },
 
       // Hardware reset: CPU and devices restart, RAM is kept (like the ST's reset button).
-      reset: function () { requireCore()._pce_st_reset(); lastDrawnFrame = -1; paint(); return true; },
+      // Hard-disk changes waiting for a restart are applied first.
+      reset: function () {
+        const core = requireCore();
+        applyPendingHd();
+        core._pce_st_reset();
+        lastDrawnFrame = -1;
+        paint();
+        emitState();
+        return true;
+      },
 
       // Power cycle: a brand-new machine (RAM cleared). Floppies stay in their drives.
       powerCycle: async function () {
@@ -482,10 +562,60 @@
       },
       hasMountedFloppy: function (drive) { return !!floppies[drive]; },
 
+      // ---- hard disks (ACSI, unit 0 = C:, 1 = D:) ----
+
+      // A raw image of 512-byte sectors, up to 32 MB. While the machine has not run yet it is
+      // attached at once; otherwise it waits for reset() or powerCycle() (pending: true).
+      mountHardDisk: function (unit, bytes, name) {
+        const data = toBytes(bytes);
+        if (!data || (unit !== 0 && unit !== 1)) return { ok: false, reason: "bad-arguments" };
+        if (data.length % 512 !== 0 || data.length < 1024 || data.length > HD_MAX_BYTES) return { ok: false, reason: "bad-image" };
+        const disk = { name: name || ("harddisk_" + "cd"[unit] + ".img"), bytes: new Uint8Array(data) };
+        if (machineStarted()) {
+          hdPending[unit] = disk;
+          emitState();
+          return { ok: true, pending: true };
+        }
+        hardDisks[unit] = { name: disk.name, bytes: disk.bytes, baseWrites: 0, dirty: false };
+        hdPending[unit] = undefined;
+        const rc = M ? attachHd(unit) : 0;
+        if (rc !== 0) hardDisks[unit] = null;
+        emitState();
+        return rc === 0 ? { ok: true, pending: false } : { ok: false, reason: "rejected", rc: rc };
+      },
+      // On a running machine the disk stays until reset() or powerCycle(), and then comes back
+      // in a "hardDiskReleased" event. Otherwise it is removed at once and returned here.
+      unmountHardDisk: function (unit) {
+        if (unit !== 0 && unit !== 1) return { ok: false, reason: "bad-arguments" };
+        if (machineStarted() && hardDisks[unit]) {
+          hdPending[unit] = null;
+          emitState();
+          return { ok: true, pending: true };
+        }
+        pullHd(unit);
+        const old = hardDisks[unit];
+        hardDisks[unit] = null;
+        hdPending[unit] = undefined;
+        if (M) M._pce_st_hd_detach(unit);
+        emitState();
+        return { ok: true, pending: false, bytes: old ? old.bytes : null };
+      },
+      // The current image (with the guest's writes) as a copy, or null; it clears "modified".
+      flushHardDisk: function (unit) {
+        const h = hardDisks[unit];
+        if (!h) return null;
+        pullHd(unit);
+        h.dirty = false;
+        emitState();
+        return { name: h.name, bytes: new Uint8Array(h.bytes) };
+      },
+      getHardDiskInfo: function (unit) { return hdInfo(unit); },
+
       // ---- snapshots (full machine state, see implementation/CORE_API.md) ----
 
       saveSnapshot: function () {
         const core = requireCore();
+        refuseWithHardDisks();
         for (let d = 0; d < 2; d++) pullFloppy(d);
         return {
           version: 1,
@@ -496,6 +626,7 @@
       },
       loadSnapshot: async function (snap) {
         if (!snap || snap.version !== 1) throw new Error("Unsupported snapshot");
+        refuseWithHardDisks();
         const wasRunning = running;
         setRunning(false);
         config = Object.assign({}, DEFAULT_CONFIG, snap.config);

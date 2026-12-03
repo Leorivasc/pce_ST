@@ -2,7 +2,8 @@
 
 Status: **step 3 done** (3a-3d, 2026-11-15): library core, panel, ROM library,
 remembered workspace, save-back of guest changes, FAT12 reader and contents view,
-MSA support. Left for later: `.dim` images, ACSI images, remote sync, automation. This
+MSA support. Left for later: `.dim` images. ACSI hard disks have their own library (see
+"Hard-disk library" below); remote sync and automation came later. This
 document records what was found in jsA8E's library, what carries over, what has to
 change for the ST, and the order of work. Update it as the steps are done.
 
@@ -202,11 +203,26 @@ the yellow asterisk next to a file name only means the library has unsaved chang
 saved from the machine while the guest is writing, so the core refuses to flush while the
 controller is busy and the app retries after a little emulated time (NOTES, finding 28).
 
+## Hard-disk library (2026-12-03)
+
+ACSI hard-disk images do **not** go into the floppy library: decided with the user, they have
+their own store and panel (`web/js/core/hd_library.js`, `PCE_STHardDiskLibrary`, IndexedDB
+`pce_st_hd_library`; `web/js/app/harddisk_ui.js`).
+
+- One copy per disk, overwritten when the guest changes it: **no revisions, folders or
+  trash** (a 32 MB disk per revision would fill the browser's storage).
+- It remembers what is in C: and D: and enforces the mount rules: D: only while C: holds a disk
+  (TOS letters the disks it finds in order), C: not emptied before D:, a disk in one unit only,
+  no deleting a mounted disk.
+- Unique names (`Name (2).img`); images are multiples of 512 bytes, 1 KB to 32 MB.
+- WebDAV: an upload button, by hand only (decided with the user); not done yet.
+- Tests: `tests/library/hd_library.test.js` (in memory) and the browser tests of the panel.
+
 ## Decisions
 
 - Package extension `.pcest`, format `pce-st-library-export`.
 - Loose `.PRG` programs are supported by wrapping (see above).
-- ACSI hard-disk images are left for after the floppies work.
+- ACSI hard-disk images have their own library and panel, without revisions (2026-12-03).
 
 ## Open questions (settled; kept for history)
 

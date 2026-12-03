@@ -34,11 +34,11 @@ repository" below); `PCE_SRC` builds against another tree.
 
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
-node tests/core/core.test.js                       # 28 tests, ~1 min
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image; do node tests/library/$t.test.js || break; done   # 14 files, ~10 s
-node tests/automation/headless.test.js             # 13 tests, ~1 min
+node tests/core/core.test.js                       # 29 tests, ~1.5 min
+for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library; do node tests/library/$t.test.js || break; done   # 15 files, ~10 s
+node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js                 # 43 tests in real Chrome, ~1-2 min
+node tests/browser/browser.test.js                 # 49 tests in real Chrome, ~2 min
 node scripts/serve.js [port]                       # the page at http://127.0.0.1:8080/
 node tests/core/core.test.js --only=floppy         # a single test
 node tests/core/core.test.js /other/rom.img        # with another ROM
@@ -256,7 +256,7 @@ persistence and snapshots arrive in steps 3 and 4.
 ## What was verified and what was not
 
 This section records the first verification round (16 core tests, 38 browser tests); today
-the suites have 22 core tests, 13 library files, 13 automation tests, the MCP test and 43
+the suites have 29 core tests, 15 library files, 19 automation tests, the MCP test and 49
 browser tests, and later findings list what each change verified.
 
 Verified in Node (16 tests): EmuTOS boot to the desktop in mono (640×400) and in
@@ -520,11 +520,66 @@ when rerun alone and in 5 further full runs of the suite, so 1 failure in 7 runs
   breaking the counter on purpose (it fails). The version test now expects 6.
 - **Environment:** the Ubuntu WSL used before was gone; a fresh Ubuntu 26.04 with Node 22.22,
   emsdk 7.0.0 and Google Chrome 158 builds the core in 40 s; all five suites pass.
-- **Next steps:** `PCE_STApp` and the automation API (attach before power-on, read the disk,
-  refuse snapshots while mounted), the library store (one copy per disk, no revisions), the
-  hard-disk panel with the restart popup and "create blank disk", and the WebDAV upload button.
 - **Not verified:** an Atari TOS with a hard-disk driver (AHDI, ICD, HDDRIVER) on these
   images; images made by other tools (Hatari's, DOS-partitioned ones).
+
+## Finding 35: ACSI hard disks, step 2: `PCE_STApp` and the automation API (2026-12-03)
+
+- **Model (both APIs, same rules):** a mount or unmount on a machine that has not run yet
+  applies at once; on a machine that has run it is **pending** until the next reset or power
+  cycle (boot), because TOS only looks for hard disks when it boots and swapping an image under
+  a running GEMDOS (which caches the FAT) would corrupt the new disk. Pending changes are applied
+  before the reset. The state reports each unit as `{disk: {name, size, modified} | null,
+  pending: null | {action: "mount", name} | {action: "unmount"}}`. `modified` follows the core's
+  write counter; reading the disk (`flushHardDisk` / `readHardDisk`) clears it. A power cycle
+  reads the image back and attaches it to the new machine, with its writes.
+- In the page the disk that leaves at a restart comes back in a `hardDiskReleased` event with
+  its final bytes (for the library to keep). Snapshots (save and load) are refused while a
+  disk is mounted or pending (`HardDiskMountedError` in the page, `hard_disk_mounted` in the
+  automation); a refused load leaves the machine alone (tested by the state hash).
+- **Found while testing:** a disk **only in unit 1 shows as C:**, not D: (TOS letters the
+  partitions it finds in order). Core test: "a disk in unit 1 alone is C:". The panel must say
+  so (or fill C: first).
+- **Test trap:** with a hard disk, `runUntilStable` returns when the background is still but
+  before the desktop icons are drawn (frame ~1009); the hard-disk automation tests run 400
+  frames more. A double click there landed on nothing and the "guest write" test failed.
+- **Tests:** six automation tests (mount before boot, pending mount and eject until a reset,
+  guest write → modified → read back → survives a boot, snapshots refused, bad input) and three
+  browser tests through the proxy (pending mount then C: after a power cycle, flush and the
+  released event, snapshots refused). All were run before the code existed and failed.
+- **Next steps:** the library store (one copy per disk, no revisions), the hard-disk panel with
+  the restart popup and "create blank disk", saving guest writes after a quiet period, and the
+  WebDAV upload button. The snapshot panel was not changed: how it shows the refusal has not
+  been checked yet (step 4, with the panel).
+
+## Finding 36: ACSI hard disks, step 3: library and panel (2026-12-03)
+
+- **Decision (user):** if C: is empty, the interface does not offer D:. The hard-disk library
+  enforces it for everyone (D: only while C: holds a disk; C: cannot be emptied before D:).
+- **Library** (`hd_library.js`, `LIBRARY.md` "Hard-disk library"): one copy per disk, no
+  revisions, remembered mounts. **Panel** (`harddisk_ui.js`, server button in the toolbar and
+  "Hard disks" in the phone's tools sheet): create (8/16/32 MB), upload, mount in C:/D:,
+  unmount, download, delete; a dialog offers *Restart now* / *Later* when a change waits for a
+  restart.
+- **Start-up order:** the remembered disks are attached after the machine is created and before
+  `start()`, so TOS sees them on the first boot with nothing pending.
+- **Saving:** the page state now carries each disk's `writes` counter; the panel saves the disk
+  into the library once the counter has been still for 3 s, when the disk leaves the machine at a
+  restart, before a download and on `pagehide`. A disk read while GEMDOS is in the middle of a
+  change could be inconsistent, which is why it waits for the guest to be quiet.
+- **Tests:** 10 library tests in Node and three browser tests (panel: create, D: refused while C:
+  is empty, restart dialog, *Restart now*, *Later*, C: locked while D: is set, snapshot panel
+  refusal; a guest write saved into the library; C: and D: back after a reload with no restart).
+  Checked by breaking on purpose the quiet-period save, the restore at start-up and the D: rule:
+  each made its test fail. `tests/browser/cdp.js` now also empties `pce_st_hd_library` when a
+  test page closes.
+- **Looked at** (headless Chrome screenshot, CyberDeck theme): the panel below the floppy library
+  in the Work layout, and the dialog.
+- **Not verified:** the panel on a real phone (only the markup of the tools-sheet entry and the
+  one-panel-at-a-time rule, which follow the snapshot panel); IndexedDB limits with several 32 MB
+  disks in real browsers (Firefox, Safari); what happens if the page closes while a 32 MB save is
+  still being written (`pagehide` is best effort).
+- **Next step:** the WebDAV upload button.
 
 ## PCE inside the repository (2026-11-19)
 

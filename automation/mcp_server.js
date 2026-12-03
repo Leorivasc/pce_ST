@@ -62,7 +62,7 @@ const TOOLS = [
   {
     name: "call_automation",
     title: "Call PCE_ST Automation",
-    description: "Run an action of the PCE_ST automation API: { domain, action, args }. Domains: system (boot, reset, run, getState), media (mountFloppy, buildFloppy, ejectFloppy, readFloppy, listFiles, readFile, flushFloppy), input (key, typeText, mouse, click, moveMouse, joystick, releaseAll), debug (peek, poke, readMemory, writeMemory, getRegisters, getStateHash, runUntilMemory, runUntilStable), artifacts (captureScreenshot, captureAudio, saveSnapshot, loadSnapshot). The machine only advances inside run/step-like actions (run, key tap, typeText, click...).",
+    description: "Run an action of the PCE_ST automation API: { domain, action, args }. Domains: system (boot, reset, run, getState), media (mountFloppy, buildFloppy, ejectFloppy, readFloppy, listFiles, readFile, flushFloppy, mountHardDisk, createHardDisk, ejectHardDisk, readHardDisk, listHardDiskFiles), input (key, typeText, mouse, click, moveMouse, joystick, releaseAll), debug (peek, poke, readMemory, writeMemory, getRegisters, getStateHash, runUntilMemory, runUntilStable), artifacts (captureScreenshot, captureAudio, saveSnapshot, loadSnapshot). The machine only advances inside run/step-like actions (run, key tap, typeText, click...). Hard disks (C:, D:) are seen by TOS only at boot: on a running machine mounting or ejecting one waits for system.reset or system.boot, and snapshots are refused while one is mounted.",
     inputSchema: {
       type: "object", additionalProperties: false,
       properties: {

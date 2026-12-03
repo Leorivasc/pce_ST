@@ -28,6 +28,8 @@ const PCE_STImage = require(path.join(ROOT, "web", "js", "core", "st_image.js"))
 const PCE_STStx = require(path.join(ROOT, "web", "js", "core", "stx_convert.js"));
 const PCE_STKeymap = require(path.join(ROOT, "web", "js", "core", "keymap.js"));
 const PCE_STSnapshot = require(path.join(ROOT, "web", "js", "core", "snapshot_codec.js"));
+const PCE_STHardDisk = require(path.join(ROOT, "web", "js", "core", "hd_image.js"));
+const HD_MAX_BYTES = 32 * 1024 * 1024;
 
 // Characters typed by typeText: [KeyboardEvent.code, needs Shift] (US layout, as on the
 // on-screen keyboard). Letters and digits are handled separately.
@@ -132,6 +134,11 @@ async function createHeadlessAutomation(options) {
   let romName = "";
   let timeSetting = FIXED_TIME;
   const floppies = [null, null];   // {name, bytes}
+  // ACSI hard disks in C: (unit 0) and D: (unit 1): {name, bytes, baseWrites, dirty}. TOS only
+  // looks for them at boot, so a change on a running machine waits in hdPending (undefined =
+  // none, null = eject, {name, bytes} = mount) until the next reset or boot.
+  const hardDisks = [null, null];
+  const hdPending = [undefined, undefined];
   const pressed = new Set();       // PCE key names currently down
   let joystickOn = false;
   const swapGapMs = opts.swapGapMs === undefined ? 500 : opts.swapGapMs;
@@ -210,6 +217,72 @@ async function createHeadlessAutomation(options) {
     f.bytes = new Uint8Array(M.FS.readFile(floppyFile(drive)));
   }
 
+  // ---- hard disks ----
+
+  function hdFile(unit) { return "/disks/hd" + unit + ".img"; }
+  function machineStarted() { return !!M && M._pce_st_clock_count() > 0; }
+
+  function attachHd(unit) {
+    const h = hardDisks[unit];
+    if (!h) return M._pce_st_hd_detach(unit);
+    M.FS.writeFile(hdFile(unit), h.bytes);
+    h.baseWrites = 0;                  // attaching starts the core's write counter again
+    return withStr(hdFile(unit), function (p) { return M._pce_st_hd_attach(unit, p); });
+  }
+
+  // The core writes every sector to the file at once: reading the file is the current disk.
+  function pullHd(unit) {
+    const h = hardDisks[unit];
+    if (!M || !h) return;
+    const writes = M._pce_st_hd_writes(unit);
+    if (writes !== h.baseWrites) { h.dirty = true; h.baseWrites = writes; }
+    h.bytes = new Uint8Array(M.FS.readFile(hdFile(unit)));
+  }
+
+  function hdModified(unit) {
+    const h = hardDisks[unit];
+    return !!h && (h.dirty || (!!M && M._pce_st_hd_writes(unit) !== h.baseWrites));
+  }
+
+  // Applies the changes waiting for a restart (call before resetting or rebooting).
+  function applyPendingHd() {
+    for (let u = 0; u < 2; u++) {
+      if (hdPending[u] === undefined) continue;
+      pullHd(u);
+      const next = hdPending[u];
+      hardDisks[u] = next ? { name: next.name, bytes: next.bytes, baseWrites: 0, dirty: false } : null;
+      hdPending[u] = undefined;
+      if (M) attachHd(u);
+    }
+  }
+
+  function hdInfo(unit) {
+    const h = hardDisks[unit], p = hdPending[unit];
+    return {
+      disk: h ? { name: h.name, size: h.bytes.length, modified: hdModified(unit) } : null,
+      pending: p === undefined ? null : p === null ? { action: "unmount" } : { action: "mount", name: p.name },
+    };
+  }
+
+  function refuseWithHardDisks() {
+    if (hardDisks[0] || hardDisks[1] || hdPending[0] || hdPending[1]) {
+      throw fail("Snapshots are not available while a hard disk is mounted: eject it and restart the machine first", "hard_disk_mounted");
+    }
+  }
+
+  function parseUnit(value) {
+    const v = value === undefined ? "C" : String(value).toUpperCase();
+    if (v === "0" || v === "C" || v === "C:") return 0;
+    if (v === "1" || v === "D" || v === "D:") return 1;
+    throw fail("Unit must be C or D", "bad_arguments");
+  }
+
+  function checkHdImage(bytes) {
+    if (bytes.length % 512 !== 0 || bytes.length < 1024 || bytes.length > HD_MAX_BYTES) {
+      throw fail("A hard-disk image is a multiple of 512 bytes, up to 32 MB", "bad_image");
+    }
+  }
+
   async function startMachine(cfg, snapshotMemory) {
     const factory = require(CORE_JS);
     M = await factory({ print: function () {}, printErr: function (t) { log.push(String(t)); if (log.length > 200) log.shift(); } });
@@ -223,6 +296,7 @@ async function createHeadlessAutomation(options) {
     const rc = withStr(PCE_STConfig.build({ model: cfg.model, mono: cfg.mono, ramKB: cfg.ramKB, romFile: "/tos.rom" }), function (p) { return M._pce_st_init(p); });
     if (rc !== 0) { M = null; throw fail("pce_st_init failed (" + rc + ")", "boot_failed"); }
     for (let d = 0; d < 2; d++) if (floppies[d]) mountIntoCore(d);
+    for (let u = 0; u < 2; u++) if (hardDisks[u] && attachHd(u) !== 0) throw fail("The machine did not accept the hard disk in " + "CD"[u] + ":", "mount_failed");
     if (snapshotMemory) {
       if (M.HEAPU8.length !== snapshotMemory.length) throw fail("The snapshot does not match this machine's memory layout", "bad_snapshot");
       M.HEAPU8.set(snapshotMemory);
@@ -321,12 +395,15 @@ async function createHeadlessAutomation(options) {
         ramKB: Number(a.ramKB || (config && config.ramKB) || 1024),
       };
       if (M) for (let d = 0; d < 2; d++) pullFloppy(d);
+      for (let u = 0; u < 2; u++) pullHd(u);
+      applyPendingHd();
       await startMachine(config);
       return system.getState();
     },
     reset: function () {
       requireMachine();
       for (let d = 0; d < 2; d++) pullFloppy(d);
+      applyPendingHd();
       M._pce_st_reset();
       pressed.clear();
       return system.getState();
@@ -352,6 +429,7 @@ async function createHeadlessAutomation(options) {
         hash: M.UTF8ToString(M._pce_st_state_hash()),
         registers: registers(),
         floppies: { A: floppyInfo(0), B: floppyInfo(1) },
+        hardDisks: { C: hdInfo(0), D: hdInfo(1) },
         joystick: { enabled: joystickOn, port1: M._pce_st_joystick_state(1) },
         keysDown: Array.from(pressed),
       };
@@ -362,6 +440,7 @@ async function createHeadlessAutomation(options) {
         groups: ["system", "media", "input", "debug", "artifacts"],
         actions: { system: Object.keys(system), media: Object.keys(media), input: Object.keys(input), debug: Object.keys(debug), artifacts: Object.keys(artifacts) },
         formats: ["st", "msa", "prg", "stx"],
+        hardDisks: { units: ["C", "D"], maxMB: 32 },
         models: ["st", "mega"],
         deterministic: true,
         node: process.version,
@@ -447,6 +526,77 @@ async function createHeadlessAutomation(options) {
       requireMachine();
       pullFloppy(drive);
       return floppyInfo(drive);
+    },
+
+    // ACSI hard disk in C: or D:. { unit: "C"|"D"|0|1, path | base64 | bytes, name }. A raw
+    // image of 512-byte sectors, up to 32 MB. Before the machine has run it is mounted at
+    // once; on a running machine it waits for system.reset or system.boot (TOS only looks
+    // for hard disks when it boots): the result says pending: true.
+    mountHardDisk: function (a) {
+      const unit = parseUnit(a && a.unit);
+      const bytes = readBinary(a, resolvePath);
+      if (!bytes) throw fail("Give path, base64 or bytes", "bad_arguments");
+      checkHdImage(bytes);
+      const name = a.name || (a.path ? path.basename(a.path) : "harddisk_" + "cd"[unit] + ".img");
+      const disk = { name: name, bytes: new Uint8Array(bytes) };
+      if (machineStarted()) {
+        hdPending[unit] = disk;
+        return { unit: "CD"[unit], pending: true, hardDisk: hdInfo(unit) };
+      }
+      hardDisks[unit] = { name: disk.name, bytes: disk.bytes, baseWrites: 0, dirty: false };
+      hdPending[unit] = undefined;
+      if (M && attachHd(unit) !== 0) { hardDisks[unit] = null; throw fail("The machine did not accept the hard disk", "mount_failed"); }
+      return { unit: "CD"[unit], pending: false, hardDisk: hdInfo(unit) };
+    },
+    // A blank, formatted hard disk (AHDI partition, FAT16): { sizeMB (5-32, default 32), label,
+    // files: [{ name, path | base64 }], unit, name }. With unit it is mounted, otherwise returned.
+    createHardDisk: function (a) {
+      const o = a || {};
+      const files = (o.files || []).map(function (f) {
+        const data = readBinary(f, resolvePath);
+        if (!data) throw fail("Each file needs path or base64", "bad_arguments");
+        return { name: f.name || path.basename(f.path || "file.bin"), data: new Uint8Array(data) };
+      });
+      let image;
+      try { image = Buffer.from(PCE_STHardDisk.create({ sizeMB: o.sizeMB, label: o.label, files: files })); }
+      catch (err) { throw fail(err.message, "bad_arguments"); }
+      if (o.unit !== undefined) return media.mountHardDisk({ unit: o.unit, bytes: image, name: o.name });
+      return { size: image.length, base64: image.toString("base64") };
+    },
+    // Ejects a hard disk. On a running machine the disk stays until the next reset or boot
+    // (pending: true) and can still be read until then.
+    ejectHardDisk: function (a) {
+      const unit = parseUnit(a && a.unit);
+      if (!hardDisks[unit] && !hdPending[unit]) return { unit: "CD"[unit], ejected: false, pending: false };
+      if (machineStarted()) {
+        hdPending[unit] = hardDisks[unit] ? null : undefined;
+        return { unit: "CD"[unit], ejected: true, pending: hdPending[unit] === null };
+      }
+      hardDisks[unit] = null;
+      hdPending[unit] = undefined;
+      if (M) M._pce_st_hd_detach(unit);
+      return { unit: "CD"[unit], ejected: true, pending: false };
+    },
+    // The current image (with the guest's writes); reading it clears "modified". { unit, out }
+    readHardDisk: function (a) {
+      const unit = parseUnit(a && a.unit);
+      const h = hardDisks[unit];
+      if (!h) throw fail("No hard disk in " + "CD"[unit] + ":", "no_hard_disk");
+      pullHd(unit);
+      h.dirty = false;
+      const buffer = Buffer.from(h.bytes);
+      if (a && a.out) fs.writeFileSync(resolvePath(a.out), buffer);
+      return { unit: "CD"[unit], name: h.name, size: buffer.length, sha256: crypto.createHash("sha256").update(buffer).digest("hex"), bytes: a && a.out ? undefined : buffer };
+    },
+    // The root directory of the hard disk's first partition. { unit }
+    listHardDiskFiles: function (a) {
+      const unit = parseUnit(a && a.unit);
+      const h = hardDisks[unit];
+      if (!h) throw fail("No hard disk in " + "CD"[unit] + ":", "no_hard_disk");
+      pullHd(unit);
+      let entries;
+      try { entries = PCE_STHardDisk.listRoot(h.bytes); } catch (err) { throw fail(err.message, "bad_image"); }
+      return { entries: entries.map(function (e) { return { name: e.name, isDir: (e.attr & 0x10) !== 0, size: e.size }; }), modified: hdModified(unit) };
     },
   };
 
@@ -679,6 +829,7 @@ async function createHeadlessAutomation(options) {
     // A snapshot (memory + floppies) as a .pcestsnap file's bytes; compatible with the browser.
     saveSnapshot: async function (a) {
       requireMachine();
+      refuseWithHardDisks();
       for (let d = 0; d < 2; d++) pullFloppy(d);
       const bytes = await PCE_STSnapshot.encode({
         config: Object.assign({}, config), romLabel: romName,
@@ -690,6 +841,7 @@ async function createHeadlessAutomation(options) {
     loadSnapshot: async function (a) {
       const data = readBinary(a, resolvePath);
       if (!data) throw fail("Give path, base64 or bytes", "bad_arguments");
+      refuseWithHardDisks();
       const decoded = await PCE_STSnapshot.decode(new Uint8Array(data));
       config = Object.assign({}, decoded.snapshot.config);
       decoded.snapshot.floppies.forEach(function (f, d) { floppies[d] = f ? { name: f.name, bytes: f.bytes } : null; });

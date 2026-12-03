@@ -4776,3 +4776,93 @@ canvas.crtEnabled {
     width: 100%;
   }
 }
+
+/* ---- Hard-disk panel (C: and D:) ----
+   It reuses the snapshot panel's frame, toolbar, cards and status bar. */
+.hardDiskPanel .hd-new-name,
+.hardDiskPanel .hd-size {
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--sub-panel-inner-border);
+  border-radius: var(--sub-panel-btn-radius);
+  padding: 4px 6px;
+  min-height: 28px;
+}
+.hardDiskPanel .hd-new-name {
+  width: 11em;
+  max-width: 100%;
+}
+.hardDiskPanel .hd-units {
+  flex: 0 0 auto;
+}
+.hardDiskPanel .hd-unit .hd-unmount {
+  margin-top: 8px;
+}
+.hardDiskPanel .hd-unit-name.is-empty {
+  color: var(--muted);
+}
+.hardDiskPanel .hd-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 10px;
+  background: var(--snapshot-bg);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.hardDiskPanel .hd-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--sub-panel-inner-border);
+}
+.hardDiskPanel .hd-item-name {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.hardDiskPanel .hd-item-meta {
+  color: var(--sub-panel-dim);
+  font-size: var(--fs-xs);
+  font-family: monospace;
+}
+.hardDiskPanel .hd-item-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.hardDiskPanel .hd-list-empty {
+  padding: 10px 2px;
+  color: var(--sub-panel-dim);
+  font-size: var(--fs-xs);
+}
+.hd-restart-dialog {
+  max-width: min(420px, calc(100vw - 32px));
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--sub-panel-border);
+  border-radius: 8px;
+  padding: 16px;
+}
+.hd-restart-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+.hd-restart-dialog h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-base);
+}
+.hd-restart-dialog p {
+  margin: 0 0 14px;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.hd-restart-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}

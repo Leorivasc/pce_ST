@@ -258,6 +258,131 @@ test("snapshots round-trip, restore the machine and match the browser's format",
   assert.equal(codec.readMeta(new Uint8Array(snap.bytes)).meta.romLabel, "EmuTOS");
 });
 
+// ---- ACSI hard disks ----
+
+const Hd = require("../../web/js/core/hd_image.js");
+
+function hdBase64(label, files) { return Buffer.from(Hd.create({ sizeMB: 32, label: label, files: files || [] })).toString("base64"); }
+function drvbits(api) { return Buffer.from(api.debug.readMemory({ address: 0x4c2, length: 4 }).bytes).readUInt32BE(0); }
+// With a hard disk the background is stable a little before the icons are drawn: run on.
+function waitDesktop(api) {
+  const r = api.debug.runUntilStable({ stableFrames: 60, maxFrames: 4000, minDarkPercent: 30 });
+  assert.equal(r.stable, true, "the desktop is drawn");
+  api.system.run({ frames: 400 });
+}
+
+test("hard disks: a disk mounted before boot is C:, and its files are listed", async function () {
+  const api = (await createHeadlessAutomation()).api;
+  const m = api.media.createHardDisk({ unit: "C", label: "AUTO", files: [{ name: "HELLO.TXT", base64: Buffer.from("hello hd").toString("base64") }] });
+  assert.equal(m.pending, false, "nothing runs yet: it is mounted at once");
+  await api.system.boot();
+  waitDesktop(api);
+
+  assert.equal(drvbits(api), 0x7, "A:, B: and C:");
+  assert.deepEqual(api.media.listHardDiskFiles({ unit: "C" }).entries, [{ name: "HELLO.TXT", isDir: false, size: 8 }]);
+  assert.deepEqual(api.system.getState().hardDisks, {
+    C: { disk: { name: "harddisk_c.img", size: 32 * 1024 * 1024, modified: false }, pending: null },
+    D: { disk: null, pending: null },
+  });
+});
+
+test("hard disks: mounting on a running machine waits for a restart", async function () {
+  const api = await desktop();
+  const m = api.media.mountHardDisk({ unit: "C", base64: hdBase64("LATE"), name: "late.img" });
+
+  assert.equal(m.pending, true);
+  assert.deepEqual(api.system.getState().hardDisks.C, { disk: null, pending: { action: "mount", name: "late.img" } });
+  api.system.run({ frames: 60 });
+  assert.equal(drvbits(api), 0x3, "not seen before the restart");
+  api.system.reset();
+  waitDesktop(api);
+  assert.equal(drvbits(api), 0x7, "after a reset the disk is there");
+  assert.deepEqual(api.system.getState().hardDisks.C, { disk: { name: "late.img", size: 32 * 1024 * 1024, modified: false }, pending: null });
+});
+
+test("hard disks: ejecting on a running machine keeps the disk until a restart", async function () {
+  const auto = await createHeadlessAutomation();
+  const api = auto.api;
+  api.media.mountHardDisk({ unit: 0, base64: hdBase64("GONE", [{ name: "A.TXT", base64: "YQ==" }]), name: "gone.img" });
+  await api.system.boot();
+  waitDesktop(api);
+
+  assert.equal(api.media.ejectHardDisk({ unit: "C" }).pending, true);
+  assert.deepEqual(api.system.getState().hardDisks.C.pending, { action: "unmount" });
+  assert.equal(api.media.readHardDisk({ unit: "C" }).name, "gone.img", "still readable until the restart");
+  api.system.reset();
+  waitDesktop(api);
+  assert.equal(drvbits(api), 0x3);
+  assert.deepEqual(api.system.getState().hardDisks.C, { disk: null, pending: null });
+  assert.throws(function () { api.media.readHardDisk({ unit: "C" }); }, { code: "no_hard_disk" });
+});
+
+test("hard disks: a guest write marks the disk modified, comes back, and survives a power cycle", async function () {
+  const api = (await createHeadlessAutomation()).api;
+  api.media.mountHardDisk({ unit: "C", base64: hdBase64("GUEST", [{ name: "HELLO.TXT", base64: "eA==" }]) });
+  await api.system.boot();
+  waitDesktop(api);
+  // The C: icon is the third on the desktop (about 195,38); the pointer starts at 320,200.
+  api.input.moveMouse({ dx: -125, dy: -162 });
+  api.input.click({ double: true });
+  api.system.run({ frames: 200 });
+  api.input.key({ key: "ControlLeft", action: "press" });
+  api.system.run({ frames: 3 });
+  api.input.key({ key: "KeyN" });
+  api.input.key({ key: "ControlLeft", action: "release" });
+  api.system.run({ frames: 60 });
+  api.input.typeText({ text: "x\n" });
+  api.system.run({ frames: 300 });
+
+  assert.equal(api.system.getState().hardDisks.C.disk.modified, true, "the guest wrote");
+  const names = function () { return api.media.listHardDiskFiles({ unit: "C" }).entries.map(function (e) { return e.name; }).sort(); };
+  assert.deepEqual(names(), ["HELLO.TXT", "X"]);
+  const read = api.media.readHardDisk({ unit: "C" });
+  assert.equal(read.size, 32 * 1024 * 1024);
+  assert.deepEqual(Hd.listRoot(read.bytes).map(function (e) { return e.name; }).sort(), ["HELLO.TXT", "X"]);
+  assert.equal(api.system.getState().hardDisks.C.disk.modified, false, "reading it saves it");
+
+  await api.system.boot();      // power cycle: a new machine with the same disk
+  waitDesktop(api);
+  assert.equal(drvbits(api), 0x7);
+  assert.deepEqual(names(), ["HELLO.TXT", "X"]);
+});
+
+test("hard disks: snapshots are refused while a hard disk is mounted or about to be", async function () {
+  const plain = await desktop();
+  const snap = await plain.artifacts.saveSnapshot();
+
+  const api = (await createHeadlessAutomation()).api;
+  api.media.mountHardDisk({ unit: "C", base64: hdBase64("SNAP") });
+  await api.system.boot();
+  waitDesktop(api);
+  await assert.rejects(api.artifacts.saveSnapshot(), { code: "hard_disk_mounted" });
+  await assert.rejects(api.artifacts.loadSnapshot({ bytes: snap.bytes }), { code: "hard_disk_mounted" });
+  assert.equal(drvbits(api), 0x7, "the refused load left the machine alone");
+
+  api.media.ejectHardDisk({ unit: "C" });
+  await assert.rejects(api.artifacts.saveSnapshot(), { code: "hard_disk_mounted" }, "still mounted until the restart");
+  api.system.reset();
+  waitDesktop(api);
+  assert.equal((await api.artifacts.saveSnapshot()).size > 0, true, "allowed once the disk is gone");
+
+  plain.media.mountHardDisk({ unit: "D", base64: hdBase64("PEND") });
+  await assert.rejects(plain.artifacts.saveSnapshot(), { code: "hard_disk_mounted" }, "a pending mount counts too");
+});
+
+test("hard disks: bad units and images are refused", async function () {
+  const api = (await createHeadlessAutomation()).api;
+
+  assert.throws(function () { api.media.mountHardDisk({ unit: "E", base64: hdBase64("X") }); }, { code: "bad_arguments" });
+  assert.throws(function () { api.media.mountHardDisk({ unit: "C", bytes: new Uint8Array(1000) }); }, { code: "bad_image" });
+  assert.throws(function () { api.media.mountHardDisk({ unit: "C", bytes: new Uint8Array(512) }); }, { code: "bad_image" });
+  assert.throws(function () { api.media.mountHardDisk({ unit: "C", bytes: new Uint8Array(32 * 1024 * 1024 + 512) }); }, { code: "bad_image" });
+  assert.throws(function () { api.media.mountHardDisk({ unit: "C" }); }, { code: "bad_arguments" });
+  assert.throws(function () { api.media.createHardDisk({ unit: "C", sizeMB: 64 }); }, { code: "bad_arguments" });
+  assert.throws(function () { api.media.readHardDisk({ unit: "D" }); }, { code: "no_hard_disk" });
+  assert.equal(api.media.ejectHardDisk({ unit: "D" }).ejected, false);
+});
+
 test("errors are explained: not booted, bad ROM", async function () {
   const api = (await createHeadlessAutomation()).api;
   assert.throws(function () { api.system.run({ frames: 1 }); }, /not booted/);
