@@ -34,8 +34,8 @@ repository" below); `PCE_SRC` builds against another tree.
 
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
-node tests/core/core.test.js                       # 22 tests, ~30 s
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert; do node tests/library/$t.test.js || break; done   # 13 files, ~10 s
+node tests/core/core.test.js                       # 28 tests, ~1 min
+for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image; do node tests/library/$t.test.js || break; done   # 14 files, ~10 s
 node tests/automation/headless.test.js             # 13 tests, ~1 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
 node tests/browser/browser.test.js                 # 43 tests in real Chrome, ~1-2 min
@@ -276,7 +276,7 @@ joystick, touch trackpad, the mobile tools and input bar and the ROM notice.
 
 Not verified: **Firefox and Safari**, real touch devices (only emulated touch),
 the CRT filter's speed on a real GPU, tap and long-press clicks (only dragging
-is tested), ACSI hard disks, the `.dim` format, medium
+is tested), ACSI hard disks (core tested since finding 34), the `.dim` format, medium
 resolution (640×200), audio drift in long sessions, memory growth in snapshots,
 STE. (The joystick and `.msa` were verified later: finding 25 and `LIBRARY.md`.)
 
@@ -491,6 +491,40 @@ when rerun alone and in 5 further full runs of the suite, so 1 failure in 7 runs
   when the viewport crosses the phone breakpoint. New test: "crossing the phone breakpoint
   applies the Work layout again..." (fails without the fix).
 - **Not verified:** a real tablet rotating across the breakpoint (only emulated viewports).
+
+## Finding 34: ACSI hard disks, step 1: core and image builder (2026-12-03, branch `harddrive`)
+
+- **Decisions (user):** disks of up to **32 MB**; two units, **C: and D:**; **no revisions or
+  history** in the library; upload to WebDAV **by hand only** (a button); a panel of their own,
+  separate from the floppy library; mounting or unmounting asks with a popup, because it only
+  takes effect after restarting the machine; **snapshots are refused while a hard disk is
+  mounted** (option "a"), and so is restoring one, so a machine state can never meet a disk
+  that changed after it was taken.
+- **What PCE already had:** ACSI and DMA emulation (`acsi.c`, 8 units, disks 128-135) and raw
+  images that write through (every sector is flushed to the file at once). No patch to PCE was
+  needed: the glue gained `pce_st_hd_attach/detach/attached/writes` (interface version 6, see
+  `CORE_API.md`); the write counter wraps `dsk_write_lba` at link time.
+- **Image layout** (`web/js/core/hd_image.js`): AHDI root sector, one partition from sector 2,
+  "GEM" under 16 MB and "BGM" above, FAT16 with 2 logical sectors per cluster and at most
+  32767 logical sectors (a signed 16-bit BPB field), so a 32 MB disk has 1024-byte logical
+  sectors and 16347 clusters. This keeps under 16384 clusters, the conservative choice for
+  Atari TOS versions; EmuTOS reads it (tested). 5 MB is the minimum (under ~4085 clusters
+  EmuTOS would take it for FAT12).
+- **What EmuTOS does:** boot time is unchanged with zero, one or two disks (~3.2 s of wall
+  clock for 2400 frames in each case); `_drvbits` is 0x3, 0x7 and 0xF; the desktop shows "DISK C"
+  and "DISK D" icons; creating a folder on C: takes ~300 frames (a floppy needs ~1200).
+- **Tests:** `tests/library/hd_image.test.js` (12 tests: geometry at fixed byte offsets for 5,
+  16 and 32 MB, files and FAT chains, invalid input) and six core tests (C:/D: detection,
+  listing, a guest write in the file without a flush, a disk attached at run time appears only
+  after a reset, detach, invalid units and files). The guest-write test was checked by
+  breaking the counter on purpose (it fails). The version test now expects 6.
+- **Environment:** the Ubuntu WSL used before was gone; a fresh Ubuntu 26.04 with Node 22.22,
+  emsdk 7.0.0 and Google Chrome 158 builds the core in 40 s; all five suites pass.
+- **Next steps:** `PCE_STApp` and the automation API (attach before power-on, read the disk,
+  refuse snapshots while mounted), the library store (one copy per disk, no revisions), the
+  hard-disk panel with the restart popup and "create blank disk", and the WebDAV upload button.
+- **Not verified:** an Atari TOS with a hard-disk driver (AHDI, ICD, HDDRIVER) on these
+  images; images made by other tools (Hatari's, DOS-partitioned ones).
 
 ## PCE inside the repository (2026-11-19)
 

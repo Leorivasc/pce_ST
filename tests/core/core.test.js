@@ -297,6 +297,112 @@ test("a guest write on a .stx floppy does not block mounting the next floppy", a
   assert.ok(core.readFloppy(0).equals(two), "the next floppy is mounted and holds exactly its own image");
 });
 
+// ---- ACSI hard disks ----
+
+const Hd = require("../../web/js/core/hd_image.js");
+
+function hdImage(label, files) { return Buffer.from(Hd.create({ sizeMB: 32, label: label, files: files || [] })); }
+
+// _drvbits ($4C2): one bit per drive TOS knows (bit 0 = A:, bit 2 = C:, ...).
+function drvbits(core) {
+  return ((core.peek8(0x4c2) << 24) | (core.peek8(0x4c3) << 16) | (core.peek8(0x4c4) << 8) | core.peek8(0x4c5)) >>> 0;
+}
+
+async function bootWithHardDisks(images) {
+  const core = await createCore();
+  images.forEach(function (img, unit) { assert.strictEqual(core.attachHd(unit, img), 0); });
+  for (let i = 0; i < BOOT_FRAMES; i++) { core.stepFrame(); core.takeAudio(); }
+  return core;
+}
+
+// Double-clicks the C: icon (third on the desktop, at about 195,38; the cursor starts at 320,200).
+function openDriveC(core) {
+  for (let i = 0; i < 5; i++) { core.mouse(-25, -32, 0); core.stepFrames(2); }
+  core.mouse(0, -2, 0); core.stepFrames(8);
+  for (let k = 0; k < 2; k++) { core.mouse(0, 0, 1); core.stepFrames(2); core.mouse(0, 0, 0); core.stepFrames(3); }
+  core.stepFrames(200);
+}
+
+test("hard disks: EmuTOS sees unit 0 as C: and unit 1 as D:", async function () {
+  const none = await bootWithHardDisks([]);
+  const one = await bootWithHardDisks([hdImage("ONE")]);
+  const two = await bootWithHardDisks([hdImage("ONE"), hdImage("TWO")]);
+
+  assert.strictEqual(drvbits(none), 0x3, "A: and B: only");
+  assert.strictEqual(drvbits(one), 0x7, "A:, B: and C:");
+  assert.strictEqual(drvbits(two), 0xf, "A:, B:, C: and D:");
+  const v = two.video();
+  writePng(path.join(OUT, "harddisk.png"), v.width, v.height, v.rgb);
+});
+
+test("hard disks: TOS lists the files of the image in the C: window", async function () {
+  const withFiles = await bootWithHardDisks([hdImage("ONE", [{ name: "HELLO.TXT", data: "hello" }, { name: "DATA.BIN", data: Buffer.alloc(3000, 7) }])]);
+  const before = withFiles.video();
+  openDriveC(withFiles);
+  const win1 = withFiles.video();
+  assert.ok(diffPixels(before, win1, 0, 20, 640, 400) > 3000, "the C: window opens");
+
+  const other = await bootWithHardDisks([hdImage("TWO", [{ name: "ONLY.TXT", data: "x" }])]);
+  openDriveC(other);
+  assert.ok(diffPixels(win1, other.video(), 0, 20, 640, 400) > 200, "the listing depends on the image");
+});
+
+test("hard disks: a guest write reaches the image file at once, without a flush", async function () {
+  const core = await bootWithHardDisks([hdImage("ONE", [{ name: "HELLO.TXT", data: "hello" }])]);
+  openDriveC(core);
+  assert.strictEqual(core.hdWrites(0), 0, "booting and listing do not write");
+
+  // Ctrl+N creates a folder in the active window; it is named X.
+  const ctrl = core.keyCode("Ctrl");
+  core.key(1, ctrl); core.stepFrames(3); typeKey(core, "n"); core.key(2, ctrl); core.stepFrames(60);
+  typeKey(core, "x"); typeKey(core, "Return");
+  core.stepFrames(300);
+
+  assert.ok(core.hdWrites(0) > 0, "the guest wrote to the hard disk");
+  const root = Hd.listRoot(core.readHd(0));
+  assert.deepStrictEqual(root.map(function (e) { return e.name; }).sort(), ["HELLO.TXT", "X"]);
+  assert.strictEqual(root.find(function (e) { return e.name === "X"; }).attr & 0x10, 0x10, "X is a directory");
+  assert.strictEqual(Buffer.from(Hd.readFile(core.readHd(0), "HELLO.TXT")).toString(), "hello", "the old file is intact");
+});
+
+test("hard disks: a disk attached while the machine runs appears only after a reset", async function () {
+  const core = await bootWithHardDisks([]);
+  assert.strictEqual(core.attachHd(0, hdImage("LATE")), 0);
+  assert.strictEqual(core.hdAttached(0), true);
+  core.stepFrames(100);
+  assert.strictEqual(drvbits(core), 0x3, "TOS does not notice a disk that arrives after boot");
+
+  core.M._pce_st_reset();
+  core.stepFrames(BOOT_FRAMES);
+  assert.strictEqual(drvbits(core), 0x7, "after a reset C: is there");
+});
+
+test("hard disks: detaching keeps the image file and C: is gone after a reset", async function () {
+  const img = hdImage("ONE", [{ name: "HELLO.TXT", data: "hello" }]);
+  const core = await bootWithHardDisks([img]);
+  assert.strictEqual(core.detachHd(0), 0);
+  assert.strictEqual(core.hdAttached(0), false);
+
+  core.M._pce_st_reset();
+  core.stepFrames(BOOT_FRAMES);
+  assert.strictEqual(drvbits(core), 0x3);
+  assert.ok(core.readHd(0).equals(img), "the file is left as it was");
+  assert.strictEqual(core.detachHd(0), 0, "detaching an empty unit is not an error");
+});
+
+test("hard disks: attach refuses a unit other than 0 and 1, and a missing file", async function () {
+  const core = await createCore();
+
+  assert.strictEqual(core.attachHd(2, hdImage("ONE")), 1);
+  assert.strictEqual(core.hdAttached(2), false);
+  const p = core.M._malloc(16); core.M.stringToUTF8("/no/such.img", p, 16);
+  assert.strictEqual(core.M._pce_st_hd_attach(0, p), 2);
+  core.M._free(p);
+  assert.strictEqual(core.hdAttached(0), false);
+  assert.strictEqual(core.detachHd(5), 1);
+  assert.strictEqual(core.hdWrites(7), 0);
+});
+
 // ---- driving the floppy controller directly (no program in the guest) ----
 
 const DMA_BUFFER = 0x20000;
@@ -451,7 +557,7 @@ test("the joystick is driven by the numeric keypad while joystick mode is on", a
 
 test("the core reports its interface version (the page refuses a mismatched .wasm)", async function () {
   const core = await createCore();
-  assert.strictEqual(core.M._pce_st_api_version(), 5);
+  assert.strictEqual(core.M._pce_st_api_version(), 6);
 });
 
 test("PCE messages work (emu.pause is accepted, an unknown message is not)", async function () {

@@ -29,6 +29,8 @@
 #include <chipset/wd179x.h>
 #include <cpu/e68000/e68000.h>
 #include <devices/memory.h>
+#include <drivers/block/block.h>
+#include <drivers/block/blkraw.h>
 #include <drivers/pri/pri.h>
 #include <drivers/pri/pri-img.h>
 #include <drivers/sound/sound.h>
@@ -602,12 +604,13 @@ int pce_st_disk_flush (unsigned drive)
  * module loads: a stale .wasm (cached by a browser or a server) next to newer JavaScript
  * would otherwise fail in confusing ways (for example a drive left empty halfway through
  * a swap). Raise it whenever a function JS depends on is added or changes meaning.
- * 1 = original, 2 = pce_st_disk_hold_empty, 3 = pce_st_disk_flush returns 2 while busy, 4 = pce_st_disk_activity, 5 = pce_st_stx_raw_attach / pce_st_stx_raw_clear, pce_st_peek16 / pce_st_poke16.
+ * 1 = original, 2 = pce_st_disk_hold_empty, 3 = pce_st_disk_flush returns 2 while busy, 4 = pce_st_disk_activity, 5 = pce_st_stx_raw_attach / pce_st_stx_raw_clear, pce_st_peek16 / pce_st_poke16,
+ * 6 = pce_st_hd_attach / pce_st_hd_detach / pce_st_hd_attached / pce_st_hd_writes.
  */
 EMSCRIPTEN_KEEPALIVE
 unsigned pce_st_api_version (void)
 {
-	return (5);
+	return (6);
 }
 
 /*
@@ -631,6 +634,102 @@ EMSCRIPTEN_KEEPALIVE
 int pce_st_disk_modified (unsigned drive)
 {
 	return ((drive < 2) && par_sim->fdc.modified[drive]);
+}
+
+
+/*
+ * ACSI hard disks. Unit 0 and 1 are PCE's disks 128 and 129 (TOS calls their first
+ * partitions C: and D:). The image is a raw file of 512-byte sectors; PCE writes every
+ * sector to the file as soon as the guest writes it (blkraw.c flushes after each write),
+ * so JS reads the file itself and nothing needs saving. TOS only looks for hard disks
+ * when it boots: attach or detach, then reset.
+ *
+ * pce_st_hd_writes counts the guest's write commands since the disk was attached, so JS
+ * can tell that the disk changed (link step: --wrap=dsk_write_lba, see build-core.sh).
+ */
+#define GLUE_HD_UNITS 2
+
+static unsigned long glue_hd_writes[GLUE_HD_UNITS];
+
+int __real_dsk_write_lba (disk_t *dsk, const void *buf, uint32_t i, uint32_t n);
+
+int __wrap_dsk_write_lba (disk_t *dsk, const void *buf, uint32_t i, uint32_t n)
+{
+	unsigned d;
+	int      r;
+
+	r = __real_dsk_write_lba (dsk, buf, i, n);
+	d = dsk_get_drive (dsk);
+
+	if ((r == 0) && (d >= 128) && (d < 128 + GLUE_HD_UNITS)) {
+		glue_hd_writes[d - 128] += 1;
+	}
+
+	return (r);
+}
+
+/* 0 = ok, 1 = no such unit, 2 = the image cannot be opened, 3 = PCE refused the disk. */
+EMSCRIPTEN_KEEPALIVE
+int pce_st_hd_attach (unsigned unit, const char *path)
+{
+	disk_t *dsk, *old;
+
+	if (unit >= GLUE_HD_UNITS) {
+		return (1);
+	}
+
+	if ((dsk = dsk_img_open (path, 0, 0)) == NULL) {
+		return (2);
+	}
+
+	if ((old = dsks_get_disk (par_sim->dsks, 128 + unit)) != NULL) {
+		dsks_rmv_disk (par_sim->dsks, old);
+		dsk_del (old);
+	}
+
+	dsk_set_drive (dsk, 128 + unit);
+
+	if (dsks_add_disk (par_sim->dsks, dsk)) {
+		dsk_del (dsk);
+		return (3);
+	}
+
+	glue_hd_writes[unit] = 0;
+
+	return (0);
+}
+
+/* Closes the image (the file stays in JS's file system). 0 = detached or already empty. */
+EMSCRIPTEN_KEEPALIVE
+int pce_st_hd_detach (unsigned unit)
+{
+	disk_t *dsk;
+
+	if (unit >= GLUE_HD_UNITS) {
+		return (1);
+	}
+
+	if ((dsk = dsks_get_disk (par_sim->dsks, 128 + unit)) != NULL) {
+		dsks_rmv_disk (par_sim->dsks, dsk);
+		dsk_del (dsk);
+	}
+
+	glue_hd_writes[unit] = 0;
+
+	return (0);
+}
+
+/* 1 if unit holds a disk. */
+EMSCRIPTEN_KEEPALIVE
+int pce_st_hd_attached (unsigned unit)
+{
+	return ((unit < GLUE_HD_UNITS) && (dsks_get_disk (par_sim->dsks, 128 + unit) != NULL));
+}
+
+EMSCRIPTEN_KEEPALIVE
+unsigned long pce_st_hd_writes (unsigned unit)
+{
+	return ((unit < GLUE_HD_UNITS) ? glue_hd_writes[unit] : 0);
 }
 
 

@@ -91,6 +91,18 @@ async function createCore(options) {
       return withStr(rawFile, function (p) { return M._pce_st_stx_raw_attach(drive, p); });
     },
     readFloppy: function (drive) { return Buffer.from(M.FS.readFile("/disks/fd" + drive + ".st")); },
+    // ACSI hard disk in unit 0 (C:) or 1 (D:) from JS bytes. TOS looks for hard disks only
+    // when it boots, so attach before stepping (or reset afterwards).
+    attachHd: function (unit, bytes) {
+      const file = "/disks/hd" + unit + ".img";
+      try { M.FS.mkdir("/disks"); } catch (e) { /* exists */ }
+      M.FS.writeFile(file, bytes);
+      return withStr(file, function (p) { return M._pce_st_hd_attach(unit, p); });
+    },
+    detachHd: function (unit) { return M._pce_st_hd_detach(unit); },
+    hdAttached: function (unit) { return M._pce_st_hd_attached(unit) !== 0; },
+    hdWrites: function (unit) { return M._pce_st_hd_writes(unit); },
+    readHd: function (unit) { return Buffer.from(M.FS.readFile("/disks/hd" + unit + ".img")); },
     diskFlush: function (drive) { return M._pce_st_disk_flush(drive); },
     diskModified: function (drive) { return M._pce_st_disk_modified(drive) !== 0; },
     msg: function (m, v) {

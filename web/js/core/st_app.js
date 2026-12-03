@@ -139,7 +139,7 @@
     // for a while with the drive empty (see pce_st_disk_hold_empty in st_glue.c). Every
     // eject records when the drive became empty; inserting waits (in emulated time) until the
     // drive has been empty for SWAP_GAP_CYCLES.
-    const CORE_API_VERSION = 5;           // see pce_st_api_version in st_glue.c
+    const CORE_API_VERSION = 6;           // see pce_st_api_version in st_glue.c
     const SWAP_GAP_CYCLES = 4000000;      // 0.5 s of emulated time
     const emptySince = [-1, -1];
 

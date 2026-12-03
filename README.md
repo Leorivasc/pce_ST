@@ -159,8 +159,8 @@ both choices are remembered.
 ## Tests
 
 ```bash
-node tests/core/core.test.js        # core in Node: 22 tests, ~30 s
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert; do node tests/library/$t.test.js || break; done   # library, ~10 s
+node tests/core/core.test.js        # core in Node: 28 tests, ~1 min
+for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image; do node tests/library/$t.test.js || break; done   # library, ~10 s
 node tests/automation/headless.test.js  # automation API: 13 tests, ~1 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
 node tests/browser/browser.test.js  # page in real Chrome: 43 tests, ~1-2 min

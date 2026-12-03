@@ -28,8 +28,8 @@ the repo root. On Windows, build and test inside WSL (`README.md`, "On Windows")
 
 | Suite | Command | Time |
 |---|---|---|
-| Core in Node (22 tests) | `node tests/core/core.test.js` | ~30 s |
-| Library (13 files) | `for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
+| Core in Node (28 tests) | `node tests/core/core.test.js` | ~1 min |
+| Library (14 files) | `for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
 | Automation API (13 tests) | `node tests/automation/headless.test.js` | ~85 s |
 | MCP server | `node tests/automation/mcp.test.js` | ~4 s |
 | Page in real Chrome (43 tests) | `node tests/browser/browser.test.js` | ~2 min |

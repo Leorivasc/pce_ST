@@ -162,6 +162,29 @@ desktop are not redrawn by TOS (as on a real ST); reopening the drive shows the 
 Guest writes to an emulated floppy are slow (creating a folder takes ~1200
 frames). After `pce_st_disk_flush`, read the file with `M.FS.readFile`.
 
+### ACSI hard disks (interface version 6)
+
+Two units: 0 (PCE's disk 128, TOS's C:) and 1 (disk 129, D:). The image is a raw file of
+512-byte sectors in the module's file system (the page and the tests use
+`/disks/hdN.img`); `web/js/core/hd_image.js` builds blank ones (AHDI root sector, one
+GEM/BGM partition, FAT16, 5-32 MB). EmuTOS has its own hard-disk driver; an Atari TOS needs
+one installed on the disk.
+
+- **TOS looks for hard disks only when it boots.** Attach or detach, then reset
+  (`pce_st_reset`); a disk attached while the machine runs is not seen until then (tested).
+- **Nothing to flush.** PCE writes each sector to the file as soon as the guest writes it
+  (`blkraw.c` flushes after every write), so `M.FS.readFile` always returns the current disk.
+  What it cannot know is whether GEMDOS has finished a change (it caches FAT sectors): read
+  the file when the guest has been quiet for a while.
+- These functions do not touch the floppy messages' "drive of the last eject".
+
+| Function | Description |
+|---|---|
+| `int pce_st_hd_attach(unsigned unit, const char *path)` | Opens the image read-write and puts it in the unit, replacing what was there. 0 = ok, 1 = no such unit, 2 = the file cannot be opened, 3 = PCE refused the disk. Resets the unit's write counter. |
+| `int pce_st_hd_detach(unsigned unit)` | Closes the image (the file stays). 0 = detached or already empty, 1 = no such unit. |
+| `int pce_st_hd_attached(unsigned unit)` | 1 if the unit holds a disk. |
+| `unsigned long pce_st_hd_writes(unsigned unit)` | Write commands the guest has sent to the unit since it was attached (the link step wraps `dsk_write_lba`). JS compares it with the last value it saved at. |
+
 ## State and debugging
 
 | Function | Description |
