@@ -40,7 +40,7 @@ node tests/core/core.test.js                       # 33 tests, ~1.5 min
 for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 19 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js                 # 54 tests in real Chrome, ~2 min
+node tests/browser/browser.test.js                 # 55 tests in real Chrome, ~2 min
 node scripts/serve.js [port]                       # the page at http://127.0.0.1:8080/
 node tests/core/core.test.js --only=floppy         # a single test
 node tests/core/core.test.js /other/rom.img        # with another ROM
@@ -724,6 +724,20 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
 - **Not verified:** whether an open desktop window of the drive refreshes by itself after the
   change; folder upload and folder drops in Firefox and Safari (`webkitdirectory`,
   `webkitGetAsEntry`).
+
+## Finding 41: a hidden library came back when the screen was clicked (2026-12-04)
+
+- **Report (user):** after hiding the floppy library with its toolbar button, clicking the ST
+  screen showed it again.
+- **Cause:** `ui.js` picked the layout buttons with `[data-layout-scheme]`, which also matches
+  `<main class="layout">` (the attribute `applyLayoutScheme` sets on it). The layout element got
+  the buttons' click handler, so any click inside it (the screen, the empty area) applied the
+  Work layout again, which shows the library; it also got the buttons' `active` class and
+  `aria-pressed`. Found by recording the stack of every change to the panel's `hidden`.
+- **Fix:** the selector is `button[data-layout-scheme]`.
+- **Test (browser):** "a library hidden with its button stays hidden when the screen is
+  clicked" (a click that captures the mouse, and one on the empty area of the layout; the
+  layout has no `aria-pressed`). It failed before the fix.
 
 ## PCE inside the repository (2026-11-19)
 

@@ -838,6 +838,24 @@ test("the Work layout shows the floppy library: upload, mount in A:, search, tra
   await page.close();
 });
 
+test("a library hidden with its button stays hidden when the screen is clicked", async function () {
+  const page = await openPage();
+  await page.evaluate("__click('btnLayoutWork')");
+  const state = "JSON.stringify([document.getElementById('diskLibraryPanel').hidden, document.getElementById('btnDiskLibrary').classList.contains('active')])";
+  assert.strictEqual(await page.evaluate(state), "[false,true]", "the Work layout shows the library");
+  await clickAt(page, await centerOf(page, "#btnDiskLibrary"));
+  assert.strictEqual(await page.evaluate(state), "[true,false]", "the button hides it");
+
+  // A click on the screen (it captures the mouse), and one on the empty area next to it.
+  await lockPointer(page);
+  await page.evaluate("document.exitPointerLock(); true");
+  await clickAt(page, await page.evaluate("(function(){var r=document.querySelector('main.layout').getBoundingClientRect();return {x:r.right-3,y:r.bottom-3};})()"));
+
+  assert.strictEqual(await page.evaluate(state), "[true,false]", "still hidden");
+  assert.strictEqual(await page.evaluate("document.querySelector('main.layout').hasAttribute('aria-pressed')"), false, "the layout is not a button");
+  await page.close();
+});
+
 test("the splitter resizes the library column", async function () {
   const page = await openPage();
   await page.evaluate("__click('btnLayoutWork')");

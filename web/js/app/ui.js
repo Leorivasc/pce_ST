@@ -226,7 +226,10 @@
     const layoutSplitter = $("layoutSplitter");
     const btnDiskLibrary = $("btnDiskLibrary");
     const diskLibraryPanel = $("diskLibraryPanel");
-    const layoutSchemeButtons = Array.from(document.querySelectorAll("[data-layout-scheme]"));
+    // Only the buttons: <main class="layout"> carries data-layout-scheme too (applyLayoutScheme
+    // sets it), and a click handler on it would apply the layout again on every click inside
+    // it, the ST screen included, showing a library the user had hidden.
+    const layoutSchemeButtons = Array.from(document.querySelectorAll("button[data-layout-scheme]"));
 
     function readPref(key) {
       try { return window.localStorage.getItem(key); } catch (e) { return null; }
