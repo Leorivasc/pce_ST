@@ -166,7 +166,8 @@ both choices are remembered.
   two shorten alike); if files with the same name are already there, the page asks once
   whether to replace them. Each addition is a new revision of the floppy. A floppy in A: or
   B: is ejected, written and inserted again, so TOS notices the disk change and reads it
-  again. Programs (`.prg`
+  again the next time it uses the drive. As on a real ST, an open window of that drive does
+  not refresh by itself: close it and open it again to see the new files. Programs (`.prg`
   entries) and Pasti `.stx` images take no files.
 - **Hard disks** (ACSI, C: and D:, up to 32 MB each): the server button opens their panel.
   **Create** makes a blank, formatted disk (8, 16 or 32 MB) in the hard-disk library;

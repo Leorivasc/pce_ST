@@ -721,9 +721,16 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
   fails when dropped folders are ignored. Trap found on the way: `dropEffect = "none"` in
   `dragover` makes Chrome cancel the drop without a `drop` event (now in `WEB.md`).
   Checked by hand by the user: dragging from the desktop's file manager works.
-- **Not verified:** whether an open desktop window of the drive refreshes by itself after the
-  change; folder upload and folder drops in Firefox and Safari (`webkitdirectory`,
-  `webkitGetAsEntry`).
+- **Checked by hand (user):** an open desktop window of the drive does not refresh by itself
+  after files are added, in EmuTOS and TOS 1.04. This is how a real ST behaves: inserting a
+  floppy reads nothing, TOS only looks at the disk-change line when it next accesses the
+  drive; the window shows the new files once it is closed and opened again.
+- **Browser of the hand checks:** all of the user's checks above (and the fix of finding 41)
+  were done in **Firefox**, including the buttons and the drag from the file manager; the
+  automated tests run in Chrome only, so both browsers are covered.
+  In Firefox the user dropped files and folders with files, all at once, on the contents view:
+  everything was added.
+- **Not verified:** Safari (folder picker `webkitdirectory`, folder drops `webkitGetAsEntry`).
 
 ## Finding 41: a hidden library came back when the screen was clicked (2026-12-04)
 
