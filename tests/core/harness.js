@@ -102,6 +102,8 @@ async function createCore(options) {
     detachHd: function (unit) { return M._pce_st_hd_detach(unit); },
     hdAttached: function (unit) { return M._pce_st_hd_attached(unit) !== 0; },
     hdWrites: function (unit) { return M._pce_st_hd_writes(unit); },
+    // Bits seen since the last call: unit * 2 = read, unit * 2 + 1 = write (for the LEDs).
+    hdActivity: function () { return M._pce_st_hd_activity(); },
     readHd: function (unit) { return Buffer.from(M.FS.readFile("/disks/hd" + unit + ".img")); },
     diskFlush: function (drive) { return M._pce_st_disk_flush(drive); },
     diskModified: function (drive) { return M._pce_st_disk_modified(drive) !== 0; },

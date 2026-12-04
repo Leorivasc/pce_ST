@@ -373,6 +373,43 @@ test("hard disks: a guest write reaches the image file at once, without a flush"
   assert.strictEqual(Buffer.from(Hd.readFile(core.readHd(0), "HELLO.TXT")).toString(), "hello", "the old file is intact");
 });
 
+// pce_st_hd_activity bits: unit * 2 = read, unit * 2 + 1 = write.
+const HD_C_READ = 1, HD_C_WRITE = 2, HD_D_READ = 4, HD_D_WRITE = 8;
+
+test("hard disks: booting reads C: and D:, reported once as activity, without writes", async function () {
+  const core = await bootWithHardDisks([hdImage("ONE"), hdImage("TWO")]);
+
+  const seen = core.hdActivity();
+
+  assert.strictEqual(seen, HD_C_READ | HD_D_READ, "TOS read both disks at boot");
+  assert.strictEqual(core.hdActivity(), 0, "reading the activity clears it");
+});
+
+test("hard disks: creating a folder on C: is a write on C: only", async function () {
+  const core = await bootWithHardDisks([hdImage("ONE", [{ name: "HELLO.TXT", data: "hello" }]), hdImage("TWO")]);
+  openDriveC(core);
+  core.hdActivity();
+
+  const ctrl = core.keyCode("Ctrl");
+  core.key(1, ctrl); core.stepFrames(3); typeKey(core, "n"); core.key(2, ctrl); core.stepFrames(60);
+  typeKey(core, "x"); typeKey(core, "Return");
+  core.stepFrames(300);
+  const seen = core.hdActivity();
+
+  assert.strictEqual(seen & HD_C_WRITE, HD_C_WRITE, "C: was written");
+  assert.strictEqual(seen & (HD_D_READ | HD_D_WRITE), 0, "D: was not touched");
+});
+
+test("hard disks: without hard disks there is no activity, and a disk alone in unit 1 reports unit 1", async function () {
+  const none = await bootWithHardDisks([]);
+  const onlyD = await createCore();
+  assert.strictEqual(onlyD.attachHd(1, hdImage("ONLYD")), 0);
+  onlyD.stepFrames(BOOT_FRAMES);
+
+  assert.strictEqual(none.hdActivity(), 0);
+  assert.strictEqual(onlyD.hdActivity(), HD_D_READ, "the unit, not the letter TOS gives it (C:)");
+});
+
 test("hard disks: a disk attached while the machine runs appears only after a reset", async function () {
   const core = await bootWithHardDisks([]);
   assert.strictEqual(core.attachHd(0, hdImage("LATE")), 0);
@@ -565,7 +602,7 @@ test("the joystick is driven by the numeric keypad while joystick mode is on", a
 
 test("the core reports its interface version (the page refuses a mismatched .wasm)", async function () {
   const core = await createCore();
-  assert.strictEqual(core.M._pce_st_api_version(), 6);
+  assert.strictEqual(core.M._pce_st_api_version(), 7);
 });
 
 test("PCE messages work (emu.pause is accepted, an unknown message is not)", async function () {

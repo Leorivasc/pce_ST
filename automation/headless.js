@@ -286,7 +286,7 @@ async function createHeadlessAutomation(options) {
   async function startMachine(cfg, snapshotMemory) {
     const factory = require(CORE_JS);
     M = await factory({ print: function () {}, printErr: function (t) { log.push(String(t)); if (log.length > 200) log.shift(); } });
-    if (typeof M._pce_st_api_version !== "function" || M._pce_st_api_version() !== 6) {
+    if (typeof M._pce_st_api_version !== "function" || M._pce_st_api_version() !== 7) {
       M = null;
       throw fail("build/out/pce_st_core.wasm is out of date: run scripts/build-core.sh", "core_mismatch");
     }

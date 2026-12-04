@@ -184,6 +184,7 @@ one installed on the disk.
 | `int pce_st_hd_detach(unsigned unit)` | Closes the image (the file stays). 0 = detached or already empty, 1 = no such unit. |
 | `int pce_st_hd_attached(unsigned unit)` | 1 if the unit holds a disk. |
 | `unsigned long pce_st_hd_writes(unsigned unit)` | Write commands the guest has sent to the unit since it was attached (the link step wraps `dsk_write_lba`). JS compares it with the last value it saved at. |
+| `unsigned pce_st_hd_activity(void)` | *(interface version 7)* Units read or written since the last call (then cleared): bit 0 = unit 0 read, 1 = unit 0 write, 2 = unit 1 read, 3 = unit 1 write, the same layout as `pce_st_disk_activity`. The bits follow the unit, not the letter TOS gives it (a disk alone in unit 1 is C: but sets bit 2). Reads are seen by wrapping `dsk_read_lba` at link time. `PCE_STApp` turns it into `onHardDiskActivity` events for the LEDs of the hard-disk panel. |
 
 ## State and debugging
 

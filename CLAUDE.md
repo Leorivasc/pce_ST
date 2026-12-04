@@ -31,11 +31,11 @@ core into `build/out/` (`NOTES.md`, finding 38).
 
 | Suite | Command | Time |
 |---|---|---|
-| Core in Node (29 tests) | `node tests/core/core.test.js` | ~1.5 min |
+| Core in Node (32 tests) | `node tests/core/core.test.js` | ~1.5 min |
 | Library (17 files) | `for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
 | Automation API (19 tests) | `node tests/automation/headless.test.js` | ~2 min |
 | MCP server | `node tests/automation/mcp.test.js` | ~4 s |
-| Page in real Chrome (50 tests) | `node tests/browser/browser.test.js` | ~2 min |
+| Page in real Chrome (51 tests) | `node tests/browser/browser.test.js` | ~2 min |
 
 - **One test:** `--only=<part of its name>`, for example
   `node tests/browser/browser.test.js --only="ROM library"`.

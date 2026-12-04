@@ -605,12 +605,13 @@ int pce_st_disk_flush (unsigned drive)
  * would otherwise fail in confusing ways (for example a drive left empty halfway through
  * a swap). Raise it whenever a function JS depends on is added or changes meaning.
  * 1 = original, 2 = pce_st_disk_hold_empty, 3 = pce_st_disk_flush returns 2 while busy, 4 = pce_st_disk_activity, 5 = pce_st_stx_raw_attach / pce_st_stx_raw_clear, pce_st_peek16 / pce_st_poke16,
- * 6 = pce_st_hd_attach / pce_st_hd_detach / pce_st_hd_attached / pce_st_hd_writes.
+ * 6 = pce_st_hd_attach / pce_st_hd_detach / pce_st_hd_attached / pce_st_hd_writes,
+ * 7 = pce_st_hd_activity.
  */
 EMSCRIPTEN_KEEPALIVE
 unsigned pce_st_api_version (void)
 {
-	return (6);
+	return (7);
 }
 
 /*
@@ -646,12 +647,18 @@ int pce_st_disk_modified (unsigned drive)
  *
  * pce_st_hd_writes counts the guest's write commands since the disk was attached, so JS
  * can tell that the disk changed (link step: --wrap=dsk_write_lba, see build-core.sh).
+ *
+ * pce_st_hd_activity returns the units read or written since the last call and clears
+ * them, for the page's LEDs (bit unit * 2 = read, unit * 2 + 1 = write, like
+ * pce_st_disk_activity). Reads are seen through --wrap=dsk_read_lba.
  */
 #define GLUE_HD_UNITS 2
 
 static unsigned long glue_hd_writes[GLUE_HD_UNITS];
+static unsigned      glue_hd_activity = 0;
 
 int __real_dsk_write_lba (disk_t *dsk, const void *buf, uint32_t i, uint32_t n);
+int __real_dsk_read_lba (disk_t *dsk, void *buf, uint32_t i, uint32_t n);
 
 int __wrap_dsk_write_lba (disk_t *dsk, const void *buf, uint32_t i, uint32_t n)
 {
@@ -663,9 +670,32 @@ int __wrap_dsk_write_lba (disk_t *dsk, const void *buf, uint32_t i, uint32_t n)
 
 	if ((r == 0) && (d >= 128) && (d < 128 + GLUE_HD_UNITS)) {
 		glue_hd_writes[d - 128] += 1;
+		glue_hd_activity |= 2U << ((d - 128) * 2);
 	}
 
 	return (r);
+}
+
+int __wrap_dsk_read_lba (disk_t *dsk, void *buf, uint32_t i, uint32_t n)
+{
+	unsigned d;
+
+	d = dsk_get_drive (dsk);
+
+	if ((d >= 128) && (d < 128 + GLUE_HD_UNITS)) {
+		glue_hd_activity |= 1U << ((d - 128) * 2);
+	}
+
+	return (__real_dsk_read_lba (dsk, buf, i, n));
+}
+
+EMSCRIPTEN_KEEPALIVE
+unsigned pce_st_hd_activity (void)
+{
+	unsigned a = glue_hd_activity;
+
+	glue_hd_activity = 0;
+	return (a);
 }
 
 /* 0 = ok, 1 = no such unit, 2 = the image cannot be opened, 3 = PCE refused the disk. */

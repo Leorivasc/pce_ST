@@ -36,11 +36,11 @@ repository" below); `PCE_SRC` builds against another tree.
 
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
-node tests/core/core.test.js                       # 29 tests, ~1.5 min
+node tests/core/core.test.js                       # 32 tests, ~1.5 min
 for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 17 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js                 # 50 tests in real Chrome, ~2 min
+node tests/browser/browser.test.js                 # 51 tests in real Chrome, ~2 min
 node scripts/serve.js [port]                       # the page at http://127.0.0.1:8080/
 node tests/core/core.test.js --only=floppy         # a single test
 node tests/core/core.test.js /other/rom.img        # with another ROM
@@ -260,7 +260,7 @@ persistence and snapshots arrive in steps 3 and 4.
 ## What was verified and what was not
 
 This section records the first verification round (16 core tests, 38 browser tests); today
-the suites have 29 core tests, 17 library files, 19 automation tests, the MCP test and 50
+the suites have 32 core tests, 17 library files, 19 automation tests, the MCP test and 51
 browser tests, and later findings list what each change verified.
 
 Verified in Node (16 tests): EmuTOS boot to the desktop in mono (640×400) and in
@@ -654,6 +654,31 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
   removes the window.
 - Leftovers of earlier builds in the project's `build/` (`pce-src/`, `bin/`, logs) are no
   longer used on WSL with `/mnt/*` and can be deleted.
+
+## Finding 39: activity LEDs for the hard disks (2026-12-04)
+
+- **Request (user):** LEDs for C: and D:, like the floppy drives'.
+- **Core (interface version 7):** the link step now also wraps `dsk_read_lba` (as it already
+  wrapped `dsk_write_lba` for the write counter); both wrappers set bits that
+  `pce_st_hd_activity` returns and clears (bit unit * 2 = read, unit * 2 + 1 = write, the
+  layout of `pce_st_disk_activity`). No change to PCE's sources. Cost: one OR per ACSI
+  command. The bits follow the unit, not the letter TOS gives it.
+- **Page:** `PCE_STApp` reports it next to the floppy activity (`hardDiskActivity` event,
+  `onHardDiskActivity` in the proxy, `{unit, operation}`; a unit read and written since the
+  last report counts as a write). The panel has a LED next to "C:" and "D:" in the static
+  markup, with the floppy LEDs' sprite and classes: green while reading, red while writing,
+  blinking until the last event is 900 ms old. Only the LED's class changes, so redrawing the
+  panel never restarts the animation (the lesson of finding 29). The automation API reports no
+  activity (it does not for floppies either).
+- **Expected behavior:** TOS reads the hard disks at every boot, so the LEDs blink at each
+  restart.
+- **Tests:** three core tests (boot reads C: and D: without writes and reading clears the bits;
+  creating a folder writes C: only; no disks means no activity, and a disk alone in unit 1 sets
+  the unit-1 bit) and one browser test (the C: LED reads during boot and goes off afterwards; D:
+  never lights; the proxy reports reads on unit 0 only). All failed before the code existed.
+  The browser test was also checked by breaking on purpose the panel's wiring and the switch-off
+  timer: each made it fail. The interface-version test now expects 7.
+- **Not verified:** how the LEDs look on a real phone (the tools sheet shows the same panel).
 
 ## PCE inside the repository (2026-11-19)
 

@@ -491,6 +491,28 @@ test("a guest write to C: is saved in the hard-disk library once the guest is qu
   await page.close();
 });
 
+test("the C: LED lights while TOS reads the hard disk at boot and goes off afterwards; D: stays dark", async function () {
+  const page = await openPage();
+  const img = Buffer.from(Hd.create({ sizeMB: 8, label: "LED" }));
+  const led = function (u) { return "document.querySelector('#hardDiskPanel .hd-led[data-unit=\"" + u + "\"]')"; };
+  await page.evaluate("window.__hda=[];PCE_ST_APP.onHardDiskActivity(function(a){window.__hda.push(a.unit+a.operation);});" +
+    "window.__dLit=false;new MutationObserver(function(){if(" + led(1) + ".classList.contains('active'))window.__dLit=true;}).observe(" + led(1) + ",{attributes:true});true");
+  assert.strictEqual(await page.evaluate(led(0) + ".className"), "disklib-mounted-activity hd-led", "dark before any disk");
+
+  await page.evaluate("PCE_ST_HD_LIBRARY.add('Led.img', Uint8Array.from(atob('" + img.toString("base64") + "'),function(c){return c.charCodeAt(0);}))" +
+    ".then(function(d){ return PCE_ST_HD_UI.mount(0, d.id); }).then(function(){ return PCE_ST_APP.powerCycle(); })");
+  await page.waitFor(led(0) + ".classList.contains('active') && " + led(0) + ".classList.contains('disklib-activity-read')", 15000, "C: LED reading");
+  assert.strictEqual(await page.evaluate(led(0) + ".title"), "Reading");
+  await reachDesktop(page);
+  await page.waitFor("!" + led(0) + ".classList.contains('active')", 10000, "C: LED off once TOS stops reading");
+
+  assert.strictEqual(await page.evaluate("window.__hda.indexOf('0read') >= 0"), true, "the proxy reported reads on unit 0");
+  assert.strictEqual(await page.evaluate("window.__hda.some(function(a){return a.charAt(0)==='1';})"), false, "nothing on unit 1");
+  assert.strictEqual(await page.evaluate("window.__dLit"), false, "the D: LED never lit");
+  await noPageErrors(page);
+  await page.close();
+});
+
 test("hard disks in C: and D: come back after a reload, attached before the machine starts", async function () {
   const page = await openPage();
   const bytes = function (label) { return "Uint8Array.from(atob('" + Buffer.from(Hd.create({ sizeMB: 8, label: label })).toString("base64") + "'),function(c){return c.charCodeAt(0);})"; };

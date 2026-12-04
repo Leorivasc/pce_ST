@@ -165,7 +165,8 @@ both choices are remembered.
   would show as C:), and C: cannot be emptied before D:. TOS only looks for hard disks when it
   starts: mounting or unmounting on a running machine asks to **restart now** or later (the
   reset button). What the program writes reaches the disk at once and is saved in the library
-  a few seconds after it stops writing. The library keeps one copy of each disk: there is
+  a few seconds after it stops writing. A LED next to C: and D: blinks green while the disk is
+  read and red while it is written (TOS reads the disks at every start). The library keeps one copy of each disk: there is
   **no history** of earlier versions (download one to keep it). Snapshots cannot be saved or
   restored while a hard disk is mounted. EmuTOS reads these disks by itself; an Atari TOS
   needs a hard-disk driver installed on the disk. While remote sync is connected (floppy
@@ -181,11 +182,11 @@ both choices are remembered.
 ## Tests
 
 ```bash
-node tests/core/core.test.js        # core in Node: 29 tests, ~1.5 min
+node tests/core/core.test.js        # core in Node: 32 tests, ~1.5 min
 for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # library, ~10 s
 node tests/automation/headless.test.js  # automation API: 19 tests, ~2 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js  # page in real Chrome: 50 tests, ~2 min
+node tests/browser/browser.test.js  # page in real Chrome: 51 tests, ~2 min
 ```
 
 - All but the library suite need `scripts/build-core.sh` to have been run first.

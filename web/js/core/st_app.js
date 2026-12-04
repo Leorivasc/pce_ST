@@ -116,12 +116,16 @@
       renderer.paint(M.HEAPU8.subarray(p, p + w * h * 3), w, h);
     }
 
-    // Tells the page which drives the floppy controller worked on (for the drive LEDs).
+    // Tells the page which floppy drives and hard-disk units were read or written (for the
+    // LEDs). A unit both read and written since the last report counts as a write.
     function reportActivity() {
       const act = M._pce_st_disk_activity();
-      if (!act) return;
-      for (let d = 0; d < 2; d++) {
+      for (let d = 0; d < 2 && act; d++) {
         if (act & (3 << (d * 2))) emit({ type: "activity", activity: { deviceSlot: d, operation: (act >> (d * 2)) & 2 ? "write" : "read" } });
+      }
+      const hd = M._pce_st_hd_activity();
+      for (let u = 0; u < 2 && hd; u++) {
+        if (hd & (3 << (u * 2))) emit({ type: "hardDiskActivity", activity: { unit: u, operation: (hd >> (u * 2)) & 2 ? "write" : "read" } });
       }
     }
 
@@ -146,7 +150,7 @@
     // for a while with the drive empty (see pce_st_disk_hold_empty in st_glue.c). Every
     // eject records when the drive became empty; inserting waits (in emulated time) until the
     // drive has been empty for SWAP_GAP_CYCLES.
-    const CORE_API_VERSION = 6;           // see pce_st_api_version in st_glue.c
+    const CORE_API_VERSION = 7;           // see pce_st_api_version in st_glue.c
     const SWAP_GAP_CYCLES = 4000000;      // 0.5 s of emulated time
     const emptySince = [-1, -1];
 

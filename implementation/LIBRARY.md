@@ -216,6 +216,8 @@ their own store and panel (`web/js/core/hd_library.js`, `PCE_STHardDiskLibrary`,
   (TOS letters the disks it finds in order), C: not emptied before D:, a disk in one unit only,
   no deleting a mounted disk.
 - Unique names (`Name (2).img`); images are multiples of 512 bytes, 1 KB to 32 MB.
+- Each unit card has an activity LED (green read, red write), fed by
+  `pce_st_hd_activity` through `onHardDiskActivity` (NOTES, finding 39).
 - WebDAV, by hand only (decided with the user; `web/js/app/hd_remote.js`,
   `PCE_STHardDiskRemote`): it uses remote sync's connection (the floppy library's settings),
   so the buttons are disabled until remote sync is connected. **To server** (per disk) saves

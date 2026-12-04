@@ -185,6 +185,33 @@
       } finally { saving[unit] = false; }
     }
 
+    // ---- activity LEDs ----
+    // Each event lights the unit's LED (green = read, red = write); it blinks until the last
+    // event is LED_HOLD_MS old. Only the LED's class changes: it lives in the static markup,
+    // so render() never rebuilds it and the blink animation is not restarted (finding 29).
+    const LED_HOLD_MS = 900;
+    const leds = [0, 1].map(function (u) { return q('.hd-led[data-unit="' + u + '"]'); });
+    const ledState = [null, null], ledTimers = [null, null];
+    function paintLed(unit) {
+      const s = ledState[unit], led = leds[unit];
+      if (!led) return;
+      led.className = "disklib-mounted-activity hd-led" + (s ? " active disklib-activity-" + s : "");
+      led.title = s === "write" ? "Writing" : s === "read" ? "Reading" : "No activity";
+      led.setAttribute("aria-label", led.title);
+    }
+    if (typeof app.onHardDiskActivity === "function") {
+      app.onHardDiskActivity(function (activity) {
+        const unit = activity && activity.unit;
+        if (unit !== 0 && unit !== 1) return;
+        const next = activity.operation === "write" ? "write" : "read";
+        const changed = ledState[unit] !== next;
+        ledState[unit] = next;
+        clearTimeout(ledTimers[unit]);
+        ledTimers[unit] = setTimeout(function () { ledState[unit] = null; paintLed(unit); }, LED_HOLD_MS);
+        if (changed) paintLed(unit);
+      });
+    }
+
     // A disk left the machine at a restart: keep its last contents.
     app.onHardDiskReleased(function (released) {
       const id = inMachine[released.unit];
