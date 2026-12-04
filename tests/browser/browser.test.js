@@ -1223,6 +1223,165 @@ test("a floppy can be built from loose files and from a folder, and mounted", as
   await page.close();
 });
 
+// The paths on a library floppy (verify() walks every folder), sorted.
+function floppyPathsExpr(id) {
+  return "PCE_ST_LIBRARY.downloadFile(" + id + ").then(function(r){return PCE_STImage.verify(new Uint8Array(r.buffer)).files.map(function(f){return f.path;}).sort();})";
+}
+// Picks files in a file input; `files` is [[relative path, text]]: a path with a "/" is given
+// as webkitRelativePath, as a folder picker does.
+function pickFilesExpr(selector, files) {
+  return "(function(){var dt=new DataTransfer();" + JSON.stringify(files) + ".forEach(function(f){var p=f[0];var file=new File([f[1]],p.split('/').pop());" +
+    "if(p.indexOf('/')>0)Object.defineProperty(file,'webkitRelativePath',{value:p});dt.items.add(file);});" +
+    "var i=document.querySelector(" + JSON.stringify(selector) + ");i.files=dt.files;i.dispatchEvent(new Event('change'));return true;})()";
+}
+
+test("files and a folder are added to a library floppy from its contents view, asking once before replacing", async function () {
+  const page = await openPage();
+  const tag = "W" + Date.now().toString(36).toUpperCase().slice(-7);
+  await page.evaluate("__click('btnLayoutWork')");
+  await page.evaluate("(async function(){var f=await PCE_ST_LIBRARY.addFile('" + tag + ".st', PCE_STImage.createFloppy({label:'WORK',files:[{name:'DOCS/A.TXT',data:new Uint8Array([65])},{name:'README.TXT',data:new TextEncoder().encode('v1')}]}));" +
+    "window.__wid=f.id; var p=await PCE_ST_LIBRARY.addFile('" + tag + ".prg', new Uint8Array([0x60,0x1a,0,0])); window.__pid=p.id; return true;})()");
+  const row = function (name) {
+    return "Array.from(document.querySelectorAll('.disklib-list .disklib-row')).filter(function(r){return r.textContent.indexOf('" + name + "')>=0;})[0]";
+  };
+  const listed = function (name) { return "document.querySelector('.disklib-atr-list').textContent.indexOf('" + name + "')>=0"; };
+  const status = "document.querySelector('.disklib-status').textContent";
+  try {
+    // A program is shown as a floppy but takes no files.
+    await page.waitFor(row(tag + ".prg"), 5000, "the program is listed");
+    await page.evaluate(row(tag + ".prg") + ".querySelector('[aria-label=\\'View the files on the floppy\\']').click()");
+    await page.waitFor("!document.querySelector('.disklib-atr-view').hidden", 5000, "the program's contents view");
+    assert.strictEqual(await page.evaluate("document.querySelector('.disklib-atr-add-files-btn').hidden && document.querySelector('.disklib-atr-add-folder-btn').hidden"), true);
+    await page.evaluate("document.querySelector('.disklib-atr-back-btn').click()");
+
+    await page.evaluate(row(tag + ".st") + ".querySelector('[aria-label=\\'View the files on the floppy\\']').click()");
+    await page.waitFor(listed("README.TXT"), 5000, "the floppy's contents view");
+    assert.strictEqual(await page.evaluate("document.querySelector('.disklib-atr-add-files-btn').hidden"), false);
+
+    // Loose files go to the folder on screen.
+    await page.evaluate(pickFilesExpr(".disklib-atr-add-files-input", [["GAME.PRG", "game"], ["NOTES.TXT", "notes"]]));
+    await page.waitFor(listed("GAME.PRG") + " && " + listed("NOTES.TXT"), 10000, "the added files are listed");
+    // A folder keeps its name and subfolders.
+    await page.evaluate(pickFilesExpr(".disklib-atr-add-folder-input", [["mygame/RUN.PRG", "run"], ["mygame/data/MAP.DAT", "map"]]));
+    await page.waitFor(listed("MYGAME"), 10000, "the added folder is listed");
+    // Inside DOCS, files go to DOCS.
+    await page.evaluate("Array.from(document.querySelectorAll('.disklib-atr-row')).filter(function(r){return r.textContent.indexOf('DOCS')>=0;})[0].querySelector('[aria-label=\\'Open DOCS\\']').click()");
+    await page.waitFor(listed("A.TXT") + " && !(" + listed("README.TXT") + ")", 5000, "inside DOCS");
+    await page.evaluate(pickFilesExpr(".disklib-atr-add-files-input", [["B.TXT", "b"]]));
+    await page.waitFor(listed("B.TXT"), 10000, "B.TXT in DOCS");
+    assert.deepStrictEqual(await page.evaluate(floppyPathsExpr("window.__wid")),
+      ["DOCS/A.TXT", "DOCS/B.TXT", "GAME.PRG", "MYGAME/DATA/MAP.DAT", "MYGAME/RUN.PRG", "NOTES.TXT", "README.TXT"]);
+    await page.evaluate("document.querySelector('.disklib-atr-up-btn').click()");
+    await page.waitFor(listed("README.TXT"), 5000, "back in the root");
+
+    // README.TXT exists: declining writes nothing, accepting replaces it.
+    const readme = "PCE_ST_LIBRARY.downloadFile(window.__wid).then(function(r){var v=PCE_STImage.openVolume(new Uint8Array(r.buffer));return new TextDecoder().decode(v.read(v.list(0).filter(function(e){return e.name==='README.TXT';})[0]));})";
+    const revisions = await page.evaluate("PCE_ST_LIBRARY.listRevisions(window.__wid).length");
+    await page.evaluate("window.__asked=[]; window.confirm=function(m){window.__asked.push(m);return false;}; true");
+    await page.evaluate(pickFilesExpr(".disklib-atr-add-files-input", [["README.TXT", "v2"], ["MORE.TXT", "more"]]));
+    await page.waitFor(status + ".indexOf('Nothing was added')>=0", 10000, "declined");
+    assert.strictEqual(await page.evaluate("window.__asked.length"), 1, "one question");
+    assert.ok((await page.evaluate("window.__asked[0]")).indexOf("README.TXT") >= 0, "the question names the file");
+    assert.strictEqual(await page.evaluate(readme), "v1");
+    assert.strictEqual(await page.evaluate("PCE_ST_LIBRARY.listRevisions(window.__wid).length"), revisions, "no revision");
+    await page.evaluate("window.confirm=function(m){window.__asked.push(m);return true;}; true");
+    await page.evaluate(pickFilesExpr(".disklib-atr-add-files-input", [["README.TXT", "v2"], ["MORE.TXT", "more"]]));
+    await page.waitFor(listed("MORE.TXT"), 10000, "accepted");
+    assert.strictEqual(await page.evaluate(readme), "v2");
+    assert.strictEqual(await page.evaluate("PCE_ST_LIBRARY.listRevisions(window.__wid).length"), revisions + 1);
+
+    // What does not fit is refused with a message, and the floppy does not change.
+    await page.evaluate("(function(){var dt=new DataTransfer();dt.items.add(new File([new Uint8Array(800*1024)],'HUGE.BIN'));var i=document.querySelector('.disklib-atr-add-files-input');i.files=dt.files;i.dispatchEvent(new Event('change'));return true;})()");
+    await page.waitFor(status + ".indexOf('do not fit')>=0", 10000, "the size error");
+    assert.strictEqual(await page.evaluate("PCE_ST_LIBRARY.listRevisions(window.__wid).length"), revisions + 1);
+    await page.screenshot("/tmp/pce-st-add-files.png");
+    await noPageErrors(page);
+  } finally {
+    await page.evaluate("PCE_ST_LIBRARY.listFiles().filter(function(f){return f.name.indexOf('" + tag + "')===0;}).forEach(function(f){PCE_ST_LIBRARY.deleteFile(f.id);})");
+    await page.close();
+  }
+});
+
+test("files and folders dragged onto the contents view are added to the folder on screen", async function () {
+  // A file and a folder (with a subfolder) on the local disk, dragged as the system would.
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "pce-st-drop-"));
+  fs.writeFileSync(path.join(dir, "GAME.PRG"), "game");
+  fs.mkdirSync(path.join(dir, "mygame", "data"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "mygame", "RUN.PRG"), "run");
+  fs.writeFileSync(path.join(dir, "mygame", "data", "MAP.DAT"), "map");
+  const page = await openPage();
+  const tag = "D" + Date.now().toString(36).toUpperCase().slice(-7);
+  await page.evaluate("__click('btnLayoutWork')");
+  await page.evaluate("(async function(){var f=await PCE_ST_LIBRARY.addFile('" + tag + ".st', PCE_STImage.createFloppy({files:[{name:'DOCS/A.TXT',data:new Uint8Array([65])}]}));" +
+    "window.__did=f.id; var p=await PCE_ST_LIBRARY.addFile('" + tag + ".prg', new Uint8Array([0x60,0x1a,0,0])); return true;})()");
+  const row = function (name) {
+    return "Array.from(document.querySelectorAll('.disklib-list .disklib-row')).filter(function(r){return r.textContent.indexOf('" + name + "')>=0;})[0]";
+  };
+  const listed = function (name) { return "document.querySelector('.disklib-atr-list').textContent.indexOf('" + name + "')>=0"; };
+  const dropAt = async function (files) {
+    const p = await centerOf(page, ".disklib-atr-list");
+    await page.drag("dragEnter", p.x, p.y, files);
+    await page.drag("dragOver", p.x, p.y, files);
+    await page.drag("drop", p.x, p.y, files);
+  };
+  try {
+    // A program takes no files: the drop is refused with a message and the page stays.
+    await page.waitFor(row(tag + ".prg"), 5000, "the program is listed");
+    await page.evaluate(row(tag + ".prg") + ".querySelector('[aria-label=\\'View the files on the floppy\\']').click()");
+    await page.waitFor("!document.querySelector('.disklib-atr-view').hidden", 5000, "the program's contents view");
+    await dropAt([path.join(dir, "GAME.PRG")]);
+    await page.waitFor("document.querySelector('.disklib-status').textContent.indexOf('only be added to a .st')>=0", 5000, "the refusal");
+    assert.strictEqual(await page.evaluate("location.pathname"), "/web/index.html", "the browser did not open the file");
+    await page.evaluate("document.querySelector('.disklib-atr-back-btn').click()");
+
+    await page.evaluate(row(tag + ".st") + ".querySelector('[aria-label=\\'View the files on the floppy\\']').click()");
+    await page.waitFor(listed("DOCS"), 5000, "the floppy's contents view");
+    await page.evaluate("Array.from(document.querySelectorAll('.disklib-atr-row')).filter(function(r){return r.textContent.indexOf('DOCS')>=0;})[0].querySelector('[aria-label=\\'Open DOCS\\']').click()");
+    await page.waitFor(listed("A.TXT"), 5000, "inside DOCS");
+
+    await dropAt([path.join(dir, "GAME.PRG"), path.join(dir, "mygame")]);
+    await page.waitFor(listed("GAME.PRG") + " && " + listed("MYGAME"), 10000, "the dropped file and folder are listed");
+    assert.deepStrictEqual(await page.evaluate(floppyPathsExpr("window.__did")),
+      ["DOCS/A.TXT", "DOCS/GAME.PRG", "DOCS/MYGAME/DATA/MAP.DAT", "DOCS/MYGAME/RUN.PRG"]);
+    assert.strictEqual(await page.evaluate("document.querySelector('.disklib-atr-view').classList.contains('drag-over')"), false, "the drop highlight is gone");
+    await noPageErrors(page);
+  } finally {
+    await page.evaluate("PCE_ST_LIBRARY.listFiles().filter(function(f){return f.name.indexOf('" + tag + "')===0;}).forEach(function(f){PCE_ST_LIBRARY.deleteFile(f.id);})");
+    await page.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("files added to the floppy in A: survive a later guest write (TOS sees the disk change)", async function () {
+  const page = await openPage();
+  await reachDesktop(page);
+  const tag = "T" + Date.now().toString(36).toUpperCase().slice(-7);
+  const img = makeBlankST("GUEST", [{ name: "HELLO.TXT", data: "hello" }]);
+  await page.evaluate("(async function(){var f=await PCE_ST_LIBRARY.addFile('" + tag + ".ST', Uint8Array.from(atob('" + img.toString("base64") + "'),function(c){return c.charCodeAt(0);}));" +
+    "await PCE_ST_LIBRARY.mountFile(f.id,0); window.__tid=f.id; return true;})()");
+  // With the clock stopped between inputs: open A: (TOS reads and caches the directory and
+  // the FAT), add NEW.TXT from the library, then create folder X in the A: window (Ctrl+N).
+  await page.evaluate("(async function(){var A=PCE_ST_APP;await A.pause();var f=function(n){return A.stepFrames(n);};await f(20);" +
+    "for(var i=0;i<6;i++){A.mouse(-50,-28,0);await f(2);} A.mouse(15,6,0); await f(8);" +
+    "for(var k=0;k<2;k++){A.mouse(0,0,1);await f(2);A.mouse(0,0,0);await f(3);} await f(200);" +
+    "var r=await PCE_ST_LIBRARY.addFilesToFloppy(window.__tid,[{name:'NEW.TXT',data:new Uint8Array(3000).fill(78)}]); window.__slot=r.info.mountedSlot; await f(20);" +
+    "var press=async function(c){A.onKeyDown(c);await f(4);A.onKeyUp(c);await f(4);};" +
+    "A.onKeyDown('ControlLeft'); await f(3); await press('KeyN'); A.onKeyUp('ControlLeft'); await f(60);" +
+    "await press('KeyX'); await press('Enter'); await f(1200); return true;})()");
+  try {
+    assert.strictEqual(await page.evaluate("window.__slot"), 0, "the floppy is back in A:");
+    const report = await page.evaluate("PCE_ST_APP.flushFloppy(0).then(function(f){var r=PCE_STImage.verify(new Uint8Array(f.bytes));return {valid:r.valid,errors:r.errors,files:r.files.map(function(x){return x.path+':'+x.size;}).sort()};})");
+    const root = await page.evaluate("PCE_ST_APP.flushFloppy(0).then(function(f){return PCE_STImage.openVolume(new Uint8Array(f.bytes)).list(0).map(function(e){return e.name;}).sort();})");
+    if (root.indexOf("X") < 0) await page.screenshot("/tmp/pce-st-add-files-guest.png");
+    assert.deepStrictEqual(root, ["HELLO.TXT", "NEW.TXT", "X"], "the guest's folder and the added file are both there");
+    assert.deepStrictEqual(report.errors, []);
+    assert.deepStrictEqual(report.files, ["HELLO.TXT:5", "NEW.TXT:3000"]);
+  } finally {
+    await page.evaluate("PCE_ST_APP.start().then(function(){return PCE_ST_LIBRARY.unmountFile(window.__tid);}).then(function(){return PCE_ST_LIBRARY.deleteFile(window.__tid);})");
+    await page.close();
+  }
+});
+
 (async function main() {
   const only = process.argv.find(function (a) { return a.indexOf("--only=") === 0; });
   const filter = only ? only.slice(7) : null;

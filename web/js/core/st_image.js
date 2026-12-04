@@ -1,5 +1,6 @@
 // Builds Atari ST floppy images: a FAT12 volume, 720K, double sided, 9 sectors per
-// track (the format TOS creates), optionally holding files in its root directory.
+// track (the format TOS creates), optionally holding files in its root directory. It also
+// reads FAT12 floppies of any geometry and adds files to them (addFiles).
 (function (root) {
   "use strict";
 
@@ -331,6 +332,248 @@
     return volume;
   }
 
+  // ---- writing into an existing floppy ----
+
+  function writeError(code, message, extra) {
+    const err = new Error(message);
+    err.code = code;
+    if (extra) Object.keys(extra).forEach(function (k) { err[k] = extra[k]; });
+    return err;
+  }
+
+  // Adds files (and the folders in their paths) to a FAT12 floppy image of any geometry:
+  // the boot sector says where everything is. `files` is [{ name, data }]; a name like
+  // "GAME/DATA/MAP.DAT" puts MAP.DAT in folder DATA inside folder GAME, creating the folders
+  // that do not exist and entering the ones that do. Names become 8.3; two new names that
+  // shorten to the same 8.3 name get a ~N suffix.
+  //
+  // options: folder - the cluster of the folder to add to (0 = the root, the default);
+  //          replace - a file that already exists is replaced (otherwise the call fails
+  //                    with code "exists" and err.conflicts lists the paths);
+  //          date - the time stamp of the new entries (a Date; now by default).
+  //
+  // The image passed in is never changed: the result is { bytes, added, replaced } with a
+  // new image and the paths (in 8.3 form, relative to the folder) written and replaced.
+  // Errors carry a code: not_fat, bad_folder, bad_name, name_clash, exists, dir_full,
+  // no_space. On an error nothing is returned, so a half-written image cannot happen.
+  function addFiles(bytes, files, options) {
+    const opts = options || {};
+    const img = new Uint8Array(bytes || 0);
+    if (img.length < 512) throw writeError("not_fat", "Not a FAT12 floppy image");
+    const view = new DataView(img.buffer);
+    const bps = view.getUint16(11, true), spc = img[13], reserved = view.getUint16(14, true);
+    const fats = img[16], rootEntries = view.getUint16(17, true), spf = view.getUint16(22, true);
+    let total = view.getUint16(19, true);
+    if (!total) total = view.getUint32(32, true);
+    if (bps !== 512 || !spc || (spc & (spc - 1)) || !reserved || !fats || !spf || !rootEntries || total * bps > img.length) {
+      throw writeError("not_fat", "Not a FAT12 floppy image");
+    }
+    const rootStart = reserved + fats * spf;
+    const dataStart = rootStart + Math.ceil(rootEntries * 32 / bps);
+    const clusterCount = Math.floor((total - dataStart) / spc);
+    if (clusterCount < 1 || clusterCount >= 4085) throw writeError("not_fat", "Not a FAT12 floppy image");
+    const clusterBytes = spc * bps;
+    const fatStart = reserved * bps;
+    const lastCluster = clusterCount + 1;
+
+    const fatGet = function (c) {
+      const o = fatStart + Math.floor(c * 3 / 2);
+      const v = img[o] | (img[o + 1] << 8);
+      return c & 1 ? v >> 4 : v & 0xfff;
+    };
+    const fatSet = function (c, value) {
+      const o = fatStart + Math.floor(c * 3 / 2);
+      if (c & 1) {
+        img[o] = (img[o] & 0x0f) | ((value << 4) & 0xf0);
+        img[o + 1] = (value >> 4) & 0xff;
+      } else {
+        img[o] = value & 0xff;
+        img[o + 1] = (img[o + 1] & 0xf0) | ((value >> 8) & 0x0f);
+      }
+    };
+    const clusterOffset = function (c) { return (dataStart + (c - 2) * spc) * bps; };
+    const chain = function (first) {
+      const out = [], seen = new Set();
+      for (let c = first; c >= 2 && c <= lastCluster && !seen.has(c); c = fatGet(c)) { seen.add(c); out.push(c); }
+      return out;
+    };
+    let freeCount = 0;
+    for (let c = 2; c <= lastCluster; c++) if (fatGet(c) === 0) freeCount++;
+    const freeAtStart = freeCount;
+    let searchFrom = 2;
+    // Takes `count` free clusters (lowest first, as TOS does) and links them into a chain.
+    function allocate(count) {
+      if (count > freeCount) {
+        throw writeError("no_space", "The files do not fit on this floppy (" + Math.floor(freeAtStart * clusterBytes / 1024) + " KB free)");
+      }
+      const taken = [];
+      for (let c = searchFrom; taken.length < count; c++) if (fatGet(c) === 0) taken.push(c);
+      taken.forEach(function (c, i) { fatSet(c, i === count - 1 ? 0xfff : taken[i + 1]); });
+      freeCount -= count;
+      searchFrom = taken[taken.length - 1] + 1;
+      return taken;
+    }
+    function release(first) {
+      chain(first).forEach(function (c) { fatSet(c, 0); freeCount++; });
+      searchFrom = 2;
+    }
+
+    const when = opts.date instanceof Date ? opts.date : new Date();
+    const year = Math.min(Math.max(when.getFullYear(), 1980), 2107);
+    const DATE = ((year - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
+    const TIME = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
+    const put = function (text, offset, length) {
+      const padded = String(text).padEnd(length, " ").substring(0, length);
+      for (let i = 0; i < length; i++) img[offset + i] = padded.charCodeAt(i) & 0x7f;
+    };
+    function writeEntry(at, base, ext, attr, cluster, size) {
+      img.fill(0, at, at + 32);
+      put(base, at, 8);
+      put(ext, at + 8, 3);
+      img[at + 11] = attr;
+      view.setUint16(at + 22, TIME, true);
+      view.setUint16(at + 24, DATE, true);
+      view.setUint16(at + 26, cluster, true);
+      view.setUint32(at + 28, size, true);
+    }
+
+    // A folder: the byte offsets of its entry slots; a subfolder grows by a cluster when full.
+    function openDir(cluster) {
+      const dir = { cluster: cluster, slots: [] };
+      if (!cluster) {
+        for (let i = 0; i < rootEntries; i++) dir.slots.push(rootStart * bps + i * 32);
+      } else {
+        chain(cluster).forEach(function (c) {
+          for (let i = 0; i < clusterBytes; i += 32) dir.slots.push(clusterOffset(c) + i);
+        });
+      }
+      return dir;
+    }
+    const nameAt = function (at) {
+      return String.fromCharCode.apply(null, Array.from(img.subarray(at, at + 11)));
+    };
+    // The live entries of a folder by their 11-byte name (no label, no long-name parts).
+    function entriesOf(dir) {
+      const out = new Map();
+      for (let i = 0; i < dir.slots.length; i++) {
+        const at = dir.slots[i];
+        if (img[at] === 0) break;
+        if (img[at] === 0xe5 || (img[at + 11] & 0x08)) continue;
+        out.set(nameAt(at), { at: at, attr: img[at + 11], cluster: view.getUint16(at + 26, true) });
+      }
+      return out;
+    }
+    function freeSlot(dir) {
+      for (let i = 0; i < dir.slots.length; i++) {
+        const at = dir.slots[i];
+        if (img[at] === 0 || img[at] === 0xe5) return at;
+      }
+      if (!dir.cluster) throw writeError("dir_full", "The root folder of the floppy is full");
+      const added = allocate(1)[0];
+      const clusters = chain(dir.cluster);
+      fatSet(clusters[clusters.length - 1], added);
+      img.fill(0, clusterOffset(added), clusterOffset(added) + clusterBytes);
+      const first = dir.slots.length;
+      for (let i = 0; i < clusterBytes; i += 32) dir.slots.push(clusterOffset(added) + i);
+      return dir.slots[first];
+    }
+
+    const target = opts.folder ? opts.folder | 0 : 0;
+    if (target) {
+      // A folder's first entry is "." pointing at the folder itself.
+      const at = clusterOffset(target);
+      if (target < 2 || target > lastCluster || nameAt(at) !== ".          " ||
+          !(img[at + 11] & 0x10) || view.getUint16(at + 26, true) !== target) {
+        throw writeError("bad_folder", "That folder is not on this floppy any more");
+      }
+    }
+
+    // The files as a tree, as createFloppy builds it.
+    const tree = { dirs: new Map(), files: [] };
+    (files || []).forEach(function (file) {
+      const parts = String(file && file.name || "").split(/[\\/]/).filter(Boolean);
+      if (!parts.length) throw writeError("bad_name", "A file needs a name");
+      let node = tree;
+      parts.slice(0, -1).forEach(function (part) {
+        const key = shortName(part);
+        const id = key.base.padEnd(8, " ") + key.ext.padEnd(3, " ");
+        if (!node.dirs.has(id)) node.dirs.set(id, { base: key.base, ext: key.ext, dirs: new Map(), files: [] });
+        node = node.dirs.get(id);
+      });
+      const data = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data || 0);
+      node.files.push({ name: parts[parts.length - 1], data: data });
+    });
+
+    const added = [], replaced = [], conflicts = [];
+    const shown = function (base, ext) { return ext ? base + "." + ext : base; };
+
+    function fill(node, dirCluster, prefix) {
+      const dir = openDir(dirCluster);
+      const existing = entriesOf(dir);
+      const claimed = new Set();
+      const keyOf = function (base, ext) { return base.padEnd(8, " ") + ext.padEnd(3, " "); };
+      // Folders first: they merge with a folder of the same name.
+      node.dirs.forEach(function (sub, key) {
+        claimed.add(key);
+        const label = prefix + shown(sub.base, sub.ext);
+        const old = existing.get(key);
+        let cluster;
+        if (old) {
+          if (!(old.attr & 0x10)) throw writeError("name_clash", label + " is a file on the floppy, not a folder");
+          cluster = old.cluster;
+        } else {
+          cluster = allocate(1)[0];
+          const at = clusterOffset(cluster);
+          img.fill(0, at, at + clusterBytes);
+          writeEntry(at, ".", "", 0x10, cluster, 0);
+          writeEntry(at + 32, "..", "", 0x10, dirCluster, 0);
+          writeEntry(freeSlot(dir), sub.base, sub.ext, 0x10, cluster, 0);
+        }
+        fill(sub, cluster, label + "/");
+      });
+      node.files.forEach(function (file) {
+        const name = shortName(file.name);
+        let base = name.base, n = 1;
+        // Two new names that shorten alike: the later ones get ~2, ~3, ...
+        while (claimed.has(keyOf(base, name.ext)) ||
+               (n > 1 && existing.has(keyOf(base, name.ext)))) {
+          n++;
+          base = name.base.substring(0, Math.max(1, 8 - String(n).length - 1)) + "~" + n;
+        }
+        const key = keyOf(base, name.ext);
+        claimed.add(key);
+        const label = prefix + shown(base, name.ext);
+        const old = existing.get(key);
+        let at;
+        if (old) {
+          if (old.attr & 0x10) throw writeError("name_clash", label + " is a folder on the floppy, not a file");
+          if (!opts.replace) { conflicts.push(label); return; }
+          if (old.cluster) release(old.cluster);
+          at = old.at;
+          replaced.push(label);
+        } else {
+          at = freeSlot(dir);
+        }
+        const count = Math.ceil(file.data.length / clusterBytes);
+        const clusters = count ? allocate(count) : [];
+        clusters.forEach(function (c, i) {
+          const o = clusterOffset(c);
+          img.fill(0, o, o + clusterBytes);
+          img.set(file.data.subarray(i * clusterBytes, Math.min(file.data.length, (i + 1) * clusterBytes)), o);
+        });
+        writeEntry(at, base, name.ext, 0x20, clusters.length ? clusters[0] : 0, file.data.length);
+        added.push(label);
+      });
+    }
+    fill(tree, target, "");
+    if (conflicts.length) {
+      throw writeError("exists", conflicts.length + " file" + (conflicts.length === 1 ? "" : "s") + " already on the floppy: " + conflicts.join(", "), { conflicts: conflicts });
+    }
+    // Every FAT copy gets the first one.
+    for (let f = 1; f < fats; f++) img.copyWithin(fatStart + f * spf * bps, fatStart, fatStart + spf * bps);
+    return { bytes: img, added: added, replaced: replaced };
+  }
+
   // ---- MSA (Magic Shadow Archiver) images ----
 
   // Returns the raw .st bytes of an .msa image (tracks are optionally RLE-compressed).
@@ -383,6 +626,6 @@
     return { name: name, bytes: bytes };
   }
 
-  root.PCE_STImage = { createFloppy: createFloppy, shortName: shortName, verify: verify, openVolume: openVolume, decodeMsa: decodeMsa, toLibraryFile: toLibraryFile, SIZE: TOTAL * SECTOR };
+  root.PCE_STImage = { createFloppy: createFloppy, addFiles: addFiles, shortName: shortName, verify: verify, openVolume: openVolume, decodeMsa: decodeMsa, toLibraryFile: toLibraryFile, SIZE: TOTAL * SECTOR };
   if (typeof module !== "undefined" && module.exports) module.exports = root.PCE_STImage;
 })(typeof window !== "undefined" ? window : this);

@@ -220,8 +220,9 @@ value played since the last report; 0 = exact silence). The proxy creates the
   selected, recoverable trash (purge all or older than a date), search with type,
   status and sort filters, per-file verify, download, move, revisions and delete,
   and export/import of `.pcest` packages. The library is `window.PCE_ST_LIBRARY`
-  (see `LIBRARY.md`). A *View the files* button opens a read-only FAT12 view
-  (folders, preview, per-file download). `.msa` files are converted to `.st` when
+  (see `LIBRARY.md`). A *View the files* button opens a FAT12 view (folders,
+  preview, per-file download); on a `.st` entry it also adds files or a folder to the
+  folder on screen (`library.addFilesToFloppy`). `.msa` files are converted to `.st` when
   added. Pasti `.stx` images are stored as they are and mounted **read-only** (the app keeps the
   original bytes, mounts a conversion to PRI, never saves anything back and reports `readOnly: true` and never `modified`;
   the library creates no revisions for them and the file view is not available for them). Remote sync (WebDAV) is in the title bar; two buttons build a floppy from files or
@@ -294,3 +295,7 @@ Known traps when writing tests:
   on mouse button **release**.
 - A loaded machine makes timing assertions flaky: thresholds (audio underruns,
   frame rate) are deliberately loose.
+- **Drag and drop**: a `DataTransfer` built in the page gives no folder entries
+  (`webkitGetAsEntry` returns null). To drop real files and folders use `page.drag`
+  (`Input.dispatchDragEvent` with paths on the local disk). A `dragover` handler that sets
+  `dropEffect = "none"` makes Chrome cancel the drop silently: no `drop` event arrives.

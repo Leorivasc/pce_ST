@@ -199,6 +199,11 @@ async function launch(options) {
       mouse: async function (type, x, y, button) {
         await sc("Input.dispatchMouseEvent", { type: type, x: x, y: y, button: button || "none", buttons: type === "mouseReleased" ? 0 : 1, clickCount: type === "mousePressed" || type === "mouseReleased" ? 1 : 0 });
       },
+      // Drags files of the local disk as the operating system would: type is dragEnter,
+      // dragOver or drop; files are absolute paths (folders too).
+      drag: async function (type, x, y, files) {
+        await sc("Input.dispatchDragEvent", { type: type, x: x, y: y, data: { items: [], files: files || [], dragOperationsMask: 1 } });
+      },
       // Touch input: type is touchStart, touchMove or touchEnd; points is [{x, y}].
       touch: async function (type, points) {
         await sc("Input.dispatchTouchEvent", { type: type, touchPoints: (points || []).map(function (p, i) { return { x: p.x, y: p.y, id: i }; }) });

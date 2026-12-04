@@ -70,6 +70,10 @@
     const contentsBackBtn = panel.querySelector(".disklib-atr-back-btn");
     const contentsUpBtn = panel.querySelector(".disklib-atr-up-btn");
     const contentsDownloadBtn = panel.querySelector(".disklib-atr-download-btn");
+    const contentsAddFilesBtn = panel.querySelector(".disklib-atr-add-files-btn");
+    const contentsAddFilesInput = panel.querySelector(".disklib-atr-add-files-input");
+    const contentsAddFolderBtn = panel.querySelector(".disklib-atr-add-folder-btn");
+    const contentsAddFolderInput = panel.querySelector(".disklib-atr-add-folder-input");
     const contentsTitleEl = panel.querySelector(".disklib-atr-title");
     const contentsInfoEl = panel.querySelector(".disklib-atr-info");
     const contentsListEl = panel.querySelector(".disklib-atr-list");
@@ -388,6 +392,10 @@
       const stack = contentsState.stack;
       contentsTitleEl.textContent = info.name + (stack.length > 1 ? "  /  " + stack.slice(1).map(function (item) { return item.name; }).join(" / ") : "");
       contentsUpBtn.disabled = stack.length <= 1;
+      // Files can be added to a plain .st floppy (not to a program or a Pasti image).
+      const writable = canAddFiles(info, volume);
+      contentsAddFilesBtn.hidden = !writable;
+      contentsAddFolderBtn.hidden = !writable;
       contentsListEl.textContent = "";
       contentsPreviewEl.hidden = true;
       if (currentPathEl) {
@@ -403,7 +411,7 @@
         return;
       }
       contentsInfoEl.textContent = "FAT12" + (volume.label ? "  |  Label: " + volume.label : "") +
-        "  |  " + formatSize(contentsState.bytes.length) + "  |  Read-only view";
+        "  |  " + formatSize(contentsState.bytes.length) + (writable ? "  |  Drop files or folders here to add them" : "  |  Read-only view");
       const entries = volume.list(stack[stack.length - 1].cluster);
       entries.sort(function (a, b) { return (b.isDir - a.isDir) || a.name.localeCompare(b.name); });
       entries.forEach(function (entry) {
@@ -464,6 +472,94 @@
         empty.textContent = "This folder is empty";
         contentsListEl.appendChild(empty);
       }
+    }
+
+    function canAddFiles(info, volume) {
+      return !!volume && info.format === "st" && typeof library.addFilesToFloppy === "function";
+    }
+
+    // Adds the chosen files (or a folder, with its name and subfolders) to the folder of the
+    // floppy on screen. A dry run on the current image finds what would not fit and the files
+    // that would be replaced, and asks once before replacing them.
+    function addFilesToContents(fileList, isFolder) {
+      addPathsToContents(Array.from(fileList || []).map(function (file) {
+        return { file: file, path: isFolder && file.webkitRelativePath ? String(file.webkitRelativePath) : file.name };
+      }));
+    }
+
+    // Files dropped on the contents view, folders included: a dropped folder is walked with
+    // the File and Directory Entries API and keeps its name and subfolders, as with the
+    // folder button. Resolves to [{ file, path }]. The entries must be taken while the drop
+    // event runs; without the API (or for a synthetic drop) the plain file list is used.
+    function droppedPaths(dataTransfer) {
+      if (!dataTransfer) return Promise.resolve([]);
+      const items = Array.from(dataTransfer.items || []).filter(function (item) { return item.kind === "file"; });
+      const roots = items.map(function (item) { return typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null; });
+      if (!roots.length || roots.some(function (entry) { return !entry; })) {
+        return Promise.resolve(Array.from(dataTransfer.files || []).map(function (file) { return { file: file, path: file.name }; }));
+      }
+      const out = [];
+      function walk(entry) {
+        if (entry.isFile) {
+          return new Promise(function (resolve, reject) {
+            entry.file(function (file) { out.push({ file: file, path: entry.fullPath.replace(/^\/+/, "") }); resolve(); }, reject);
+          });
+        }
+        if (!entry.isDirectory) return Promise.resolve();
+        const reader = entry.createReader();
+        const children = [];
+        // readEntries returns the folder in batches until it returns an empty one.
+        return new Promise(function (resolve, reject) {
+          (function next() {
+            reader.readEntries(function (batch) {
+              if (!batch.length) { resolve(); return; }
+              children.push.apply(children, batch);
+              next();
+            }, reject);
+          })();
+        }).then(function () {
+          return children.reduce(function (chain, child) { return chain.then(function () { return walk(child); }); }, Promise.resolve());
+        });
+      }
+      return roots.reduce(function (chain, entry) { return chain.then(function () { return walk(entry); }); }, Promise.resolve())
+        .then(function () { return out; });
+    }
+
+    function addPathsToContents(picked) {
+      if (!picked.length || !contentsState) return;
+      const state = contentsState;
+      const info = state.info;
+      const folder = state.stack[state.stack.length - 1].cluster;
+      const chosen = picked.map(function (p) { return p.file; });
+      const paths = picked.map(function (p) { return p.path; });
+      let files = null;
+      setStatus("Adding " + chosen.length + " file" + (chosen.length === 1 ? "" : "s") + " to " + info.name + "...", "busy");
+      Promise.all(chosen.map(function (file) { return file.arrayBuffer(); })).then(function (buffers) {
+        files = buffers.map(function (buffer, i) { return { name: paths[i], data: new Uint8Array(buffer) }; });
+        return library.downloadFile(info.id);
+      }).then(function (current) {
+        const trial = window.PCE_STImage.addFiles(new Uint8Array(current.buffer), files, { folder: folder, replace: true });
+        if (trial.replaced.length) {
+          const shown = trial.replaced.slice(0, 10).join("\n") + (trial.replaced.length > 10 ? "\n... and " + (trial.replaced.length - 10) + " more" : "");
+          if (!confirm(trial.replaced.length + " file" + (trial.replaced.length === 1 ? " is" : "s are") + " already on the floppy:\n\n" + shown + "\n\nReplace " + (trial.replaced.length === 1 ? "it" : "them") + "?")) {
+            return null;
+          }
+        }
+        return library.addFilesToFloppy(info.id, files, { folder: folder, replace: trial.replaced.length > 0 });
+      }).then(function (result) {
+        if (!result) { setStatus("Nothing was added to " + info.name, ""); return null; }
+        const slot = result.info ? result.info.mountedSlot : -1;
+        setStatus("Added " + result.added.length + " file" + (result.added.length === 1 ? "" : "s") + " to " + info.name +
+          (slot >= 0 ? " (" + "AB"[slot] + ": was ejected and inserted again, so TOS reads the floppy again)" : ""), "success");
+        return library.downloadFile(info.id).then(function (updated) {
+          if (contentsState !== state) return;
+          state.bytes = new Uint8Array(updated.buffer);
+          state.volume = window.PCE_STImage.openVolume(state.bytes);
+          renderContents();
+        });
+      }).catch(function (err) {
+        setStatus(err && err.message ? err.message : "Unable to add the files", "error");
+      });
     }
 
     function closeContents() {
@@ -988,6 +1084,41 @@
     fromFolderBtn.addEventListener("click", function () { fromFolderInput.click(); });
     fromFilesInput.addEventListener("change", function () { const list = Array.from(fromFilesInput.files); fromFilesInput.value = ""; createFloppyFromFiles(list, false); });
     fromFolderInput.addEventListener("change", function () { const list = Array.from(fromFolderInput.files); fromFolderInput.value = ""; createFloppyFromFiles(list, true); });
+
+    contentsAddFilesBtn.addEventListener("click", function () { contentsAddFilesInput.click(); });
+    contentsAddFolderBtn.addEventListener("click", function () { contentsAddFolderInput.click(); });
+    contentsAddFilesInput.addEventListener("change", function () { const list = Array.from(contentsAddFilesInput.files); contentsAddFilesInput.value = ""; addFilesToContents(list, false); });
+    contentsAddFolderInput.addEventListener("change", function () { const list = Array.from(contentsAddFolderInput.files); contentsAddFolderInput.value = ""; addFilesToContents(list, true); });
+
+    // Dropping files or folders on the contents view adds them to the folder on screen, as
+    // dropping images on the library list adds them to the library. The browser must never
+    // open a dropped file in place of the page, so every drop here is taken.
+    function contentsTakesFiles() { return !!contentsState && canAddFiles(contentsState.info, contentsState.volume); }
+    contentsView.addEventListener("dragover", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      // Not "none" for a floppy that takes no files: the browser would then cancel the drop
+      // silently, and the drop handler explains why nothing was added.
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      if (contentsTakesFiles()) contentsView.classList.add("drag-over");
+    });
+    contentsView.addEventListener("dragleave", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!contentsView.contains(event.relatedTarget)) contentsView.classList.remove("drag-over");
+    });
+    contentsView.addEventListener("drop", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      contentsView.classList.remove("drag-over");
+      if (!contentsTakesFiles()) {
+        if (contentsState) setStatus("Files can only be added to a .st floppy", "error");
+        return;
+      }
+      droppedPaths(event.dataTransfer).then(addPathsToContents).catch(function (err) {
+        setStatus(err && err.message ? err.message : "Unable to read the dropped files", "error");
+      });
+    });
 
     contentsBackBtn.addEventListener("click", closeContents);
     contentsUpBtn.addEventListener("click", function () {

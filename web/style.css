@@ -2790,7 +2790,8 @@ canvas.crtEnabled {
   background: var(--sub-panel-toolbar-bg);
   overflow: auto;
 }
-.disklib-atr-preview[hidden] {
+.disklib-atr-preview[hidden],
+.disklib-atr-toolbar .disklib-btn[hidden] {
   display: none !important;
 }
 .disklib-atr-preview-title {
@@ -2925,7 +2926,8 @@ canvas.crtEnabled {
   position: relative;
   transition: background 0.15s;
 }
-.disklib-drop-zone.drag-over {
+.disklib-drop-zone.drag-over,
+.disklib-atr-view.drag-over {
   background: rgba(92, 200, 255, 0.04);
   outline: 2px dashed var(--accent);
   outline-offset: -3px;

@@ -36,11 +36,11 @@ repository" below); `PCE_SRC` builds against another tree.
 
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
-node tests/core/core.test.js                       # 32 tests, ~1.5 min
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 17 files, ~10 s
+node tests/core/core.test.js                       # 33 tests, ~1.5 min
+for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 19 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js                 # 51 tests in real Chrome, ~2 min
+node tests/browser/browser.test.js                 # 54 tests in real Chrome, ~2 min
 node scripts/serve.js [port]                       # the page at http://127.0.0.1:8080/
 node tests/core/core.test.js --only=floppy         # a single test
 node tests/core/core.test.js /other/rom.img        # with another ROM
@@ -679,6 +679,51 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
   The browser test was also checked by breaking on purpose the panel's wiring and the switch-off
   timer: each made it fail. The interface-version test now expects 7.
 - **Not verified:** how the LEDs look on a real phone (the tools sheet shows the same panel).
+
+## Finding 40: adding files to an existing floppy (2026-12-04)
+
+- **Request (user):** upload one or more `.prg` files, or a folder, into a `.st` floppy of the
+  library, to move files to and from the ST (getting files out already worked: the contents
+  view downloads any file). Decisions: a floppy in a drive is ejected, written and inserted
+  again; when names exist, ask once whether to replace them.
+- **Code:** `PCE_STImage.addFiles` (`st_image.js`) writes into any FAT12 floppy from its boot
+  sector, so 360K, 800K and other geometries work as well as 720K. It works on a copy, so an
+  error never leaves a half-written image. `library.addFilesToFloppy` (`disk_library.js`)
+  ejects a mounted floppy (taking the guest's changes), writes a revision and inserts it
+  again in the same drive, also when adding fails. Contents view: *Add files* and *Add a
+  folder* buttons (only for `.st` entries); a dry run on the current image gives the size
+  error and the names to replace before anything is written. A folder keeps its own name
+  (unlike *floppy from a folder*, where its contents become the root).
+- **Why eject and insert:** TOS caches the directory and the FAT. Checked on purpose: with the
+  disk change hidden (no `pce_st_disk_hold_empty` and no 0.5 s gap, see finding 27), creating a
+  folder after adding a file wrote TOS's cached directory back and the added file was gone.
+  With only `hold_empty` removed (the 0.5 s gap kept), EmuTOS still noticed, presumably through
+  its own "maybe changed" timeout; the page keeps both.
+- **Tests:** `tests/library/st_image_write.test.js` (17: byte offsets of the entry, both FATs,
+  `.` and `..`, folders merged, a fragmented floppy, a growing folder, a full root, the exact
+  free space, `~N` names, conflicts, 360K and 800K), `tests/library/disk_library_add_files.test.js`
+  (7, drives mocked: eject/insert order, the guest's unsaved changes kept, remount after an
+  error, replace, target folder, `.prg` refused), one core test (EmuTOS runs from a new AUTO
+  folder a program that `addFiles` wrote into non-contiguous clusters; it writes a marker
+  from its last cluster) and two browser tests (the panel flow with the question, a refusal
+  and the size error; a file added to the floppy in A: survives a later guest write). Each was
+  checked by breaking the code on purpose (FAT copy, free-cluster search, `..`, freeing
+  replaced clusters, the conflict check, the remount, the cluster links, the disk change).
+- **Checked by hand (user, 2026-12-04):** with Atari TOS 1.04 and EmuTOS, loose `.prg` files
+  added to a new floppy run without problems, and files added to the floppy in A: survive a
+  later write from TOS (TOS 1.04 notices the disk change too).
+- **Drag and drop (user request, same day):** files and folders dropped on the contents view
+  are added to the folder on screen, as images dropped on the library list are added to the
+  library. Dropped folders are walked with `webkitGetAsEntry` and keep their name and
+  subfolders; a drop on an entry that takes no files is refused with a message. Browser test:
+  a real drop through `Input.dispatchDragEvent` (new `page.drag` in `cdp.js`) of a file and a
+  folder with a subfolder into a subfolder of the floppy, and a refused drop on a program; it
+  fails when dropped folders are ignored. Trap found on the way: `dropEffect = "none"` in
+  `dragover` makes Chrome cancel the drop without a `drop` event (now in `WEB.md`).
+  Checked by hand by the user: dragging from the desktop's file manager works.
+- **Not verified:** whether an open desktop window of the drive refreshes by itself after the
+  change; folder upload and folder drops in Firefox and Safari (`webkitdirectory`,
+  `webkitGetAsEntry`).
 
 ## PCE inside the repository (2026-11-19)
 

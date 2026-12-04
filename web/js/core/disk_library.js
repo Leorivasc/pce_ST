@@ -876,6 +876,35 @@
         });
       }
 
+      // Adds files to a .st floppy (PCE_STImage.addFiles; options: folder, replace) and keeps
+      // the result as a new revision. A floppy in a drive is ejected first, which takes the
+      // guest's changes, and goes back into the same drive afterwards, also when adding fails:
+      // TOS then sees a disk change and reads the disk again instead of trusting what it
+      // cached. Resolves to { info, added, replaced }; addFiles' errors keep their code.
+      function addFilesToFloppy(id, files, options) {
+        const entry = getEntry(id);
+        if (!entry) return Promise.reject(new Error("Disk library entry not found"));
+        if (entry.format !== "st") {
+          const error = new Error("Files can only be added to a .st floppy");
+          error.code = "not_st";
+          return Promise.reject(error);
+        }
+        const slot = entry.slot | 0;
+        let result = null;
+        const eject = slot >= 0 ? unmountFile(entry.id) : flushEntry(entry);
+        return eject.then(function () {
+          result = imageApi().addFiles(currentBytes(entry), files, options);
+          return replaceFile(entry.id, entry.name, result.bytes);
+        }).then(function () {
+          return slot >= 0 ? mountFile(entry.id, slot) : null;
+        }, function (err) {
+          if (slot < 0) throw err;
+          return mountFile(entry.id, slot).then(function () { throw err; });
+        }).then(function () {
+          return { info: getFileInfo(entry.id), added: result.added, replaced: result.replaced };
+        });
+      }
+
       function getFileInfo(id) {
         const entry = getEntry(id);
         if (!entry) return null;
@@ -1988,6 +2017,7 @@
         verifyLibrary: verifyLibrary,
         addFile: addFile,
         replaceFile: replaceFile,
+        addFilesToFloppy: addFilesToFloppy,
         mountFile: mountFile,
         unmountFile: unmountFile,
         flush: flush,

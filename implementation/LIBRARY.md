@@ -196,6 +196,19 @@ revisions, trash, packages) is independent of the machine.
   names), splits long names into 8.3 with `~N` for collisions, and fills folders that span
   several clusters. Loose `.prg` files uploaded alone are still wrapped one per floppy.
   The same builder is `media.buildFloppy` in the automation API.
+- **Files into an existing floppy** (2026-12-04): `PCE_STImage.addFiles(bytes, files,
+  {folder, replace, date})` writes into any FAT12 floppy, whatever its geometry (it reads
+  the boot sector): it creates the folders in the paths, enters the ones that exist, takes
+  free clusters wherever they are (lowest first, like TOS), grows a full subfolder by a
+  cluster, reuses deleted slots and copies the first FAT to the others. It works on a copy
+  and returns `{bytes, added, replaced}`; errors carry a code (`not_fat`, `bad_folder`,
+  `bad_name`, `name_clash`, `exists` with `conflicts`, `dir_full`, `no_space`).
+  `library.addFilesToFloppy(id, files, options)` applies it to a `.st` entry as a new
+  revision; a floppy in a drive is ejected first (taking the guest's changes) and inserted
+  again afterwards, also when adding fails. The contents view has *Add files* and *Add a
+  folder* buttons and takes dropped files and folders (folders are walked with the File and
+  Directory Entries API, `webkitGetAsEntry`): a dry run on the current image finds what would not fit and what would
+  be replaced, and the page asks once before replacing.
 
 ## Drive LEDs and saving
 

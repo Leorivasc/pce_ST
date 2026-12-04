@@ -297,6 +297,62 @@ test("a guest write on a .stx floppy does not block mounting the next floppy", a
   assert.ok(core.readFloppy(0).equals(two), "the next floppy is mounted and holds exactly its own image");
 });
 
+// ---- files added to an existing floppy (PCE_STImage.addFiles) ----
+
+const StImage = require("../../web/js/core/st_image.js");
+
+// A program of 2436 bytes (three 1 KB clusters) that writes its last four bytes, "PCST", to
+// $3F0 in supervisor mode (Supexec) and ends. Code at the start, the marker at the end: TOS
+// must read every cluster of the file for the marker to arrive.
+function markerProgram() {
+  const MARKER_AT = 2400;
+  const text = Buffer.alloc(MARKER_AT + 4);
+  Buffer.from([
+    0x48, 0x7a, 0x00, 0x0e,              // pea     super(pc)          (super at 16)
+    0x3f, 0x3c, 0x00, 0x26,              // move.w  #38,-(sp)          Supexec
+    0x4e, 0x4e,                          // trap    #14
+    0x5c, 0x8f,                          // addq.l  #6,sp
+    0x42, 0x67,                          // clr.w   -(sp)              Pterm0
+    0x4e, 0x41,                          // trap    #1
+    0x21, 0xfa, (MARKER_AT - 18) >> 8, (MARKER_AT - 18) & 255, 0x03, 0xf0,   // super: move.l marker(pc),$3f0.w
+    0x4e, 0x75,                          // rts
+  ]).copy(text, 0);
+  text.write("PCST", MARKER_AT, "latin1");
+  const header = Buffer.alloc(28);
+  header.writeUInt16BE(0x601a, 0);
+  header.writeUInt32BE(text.length, 2);
+  return Buffer.concat([header, text, Buffer.alloc(4)]);   // no relocations
+}
+
+function setFat12(img, cluster, value) {
+  [512, 4 * 512].forEach(function (fat) {       // a 720K floppy: two FATs of 3 sectors
+    const o = fat + Math.floor(cluster * 3 / 2);
+    if (cluster & 1) { img[o] = (img[o] & 0x0f) | ((value << 4) & 0xf0); img[o + 1] = (value >> 4) & 0xff; }
+    else { img[o] = value & 0xff; img[o + 1] = (img[o + 1] & 0xf0) | ((value >> 8) & 0x0f); }
+  });
+}
+
+test("TOS runs a program that addFiles put in a new AUTO folder, in clusters that are not contiguous", async function () {
+  // Four one-cluster files (clusters 2-5), then the second and third deleted as TOS does:
+  // AUTO takes the hole at 3, the program 4, 6 and 7.
+  const fill = [1, 2, 3, 4].map(function (n) { return { name: "F" + n, data: new Uint8Array(10) }; });
+  const holes = new Uint8Array(StImage.createFloppy({ label: "BOOT", files: fill }));
+  [2, 3].forEach(function (slot) { holes[7 * 512 + slot * 32] = 0xe5; });   // root slot 0 is the label
+  setFat12(holes, 3, 0); setFat12(holes, 4, 0);
+  const result = StImage.addFiles(holes, [{ name: "AUTO/MARK.PRG", data: markerProgram() }]);
+  const volume = StImage.openVolume(result.bytes);
+  const auto = volume.list(0).find(function (e) { return e.name === "AUTO"; });
+  assert.strictEqual(auto.cluster, 3);
+  assert.strictEqual(volume.list(auto.cluster)[0].cluster, 4);
+
+  const core = await createCore();
+  assert.strictEqual(core.mountFloppy(0, Buffer.from(result.bytes)), 0);
+  for (let i = 0; i < BOOT_FRAMES; i++) { core.stepFrame(); core.takeAudio(); }
+
+  const marker = String.fromCharCode(core.peek8(0x3f0), core.peek8(0x3f1), core.peek8(0x3f2), core.peek8(0x3f3));
+  assert.strictEqual(marker, "PCST");
+});
+
 // ---- ACSI hard disks ----
 
 const Hd = require("../../web/js/core/hd_image.js");

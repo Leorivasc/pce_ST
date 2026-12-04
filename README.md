@@ -158,6 +158,16 @@ both choices are remembered.
 - **Floppies**: whatever the program writes to A: stays in memory; use the
   download button to get the updated image. Mounting another image replaces the
   previous one **without downloading** anything that was modified: save first.
+- **Files to and from a floppy of the library**: the *View the files on the floppy* button of
+  an entry lists its folders and files; each file can be previewed and downloaded. On a `.st`
+  floppy, the two buttons next to the download button **add files** or **a whole folder**
+  (its name and subfolders kept) to the folder on screen; files and folders can also be
+  **dragged** onto the view, as images are dragged onto the library list. Long names become 8.3 (`~2` when
+  two shorten alike); if files with the same name are already there, the page asks once
+  whether to replace them. Each addition is a new revision of the floppy. A floppy in A: or
+  B: is ejected, written and inserted again, so TOS notices the disk change and reads it
+  again. Programs (`.prg`
+  entries) and Pasti `.stx` images take no files.
 - **Hard disks** (ACSI, C: and D:, up to 32 MB each): the server button opens their panel.
   **Create** makes a blank, formatted disk (8, 16 or 32 MB) in the hard-disk library;
   **Upload** adds an image (raw, 512-byte sectors). **C:** and **D:** mount a disk; D: is only
@@ -182,11 +192,11 @@ both choices are remembered.
 ## Tests
 
 ```bash
-node tests/core/core.test.js        # core in Node: 32 tests, ~1.5 min
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # library, ~10 s
+node tests/core/core.test.js        # core in Node: 33 tests, ~1.5 min
+for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # library, ~10 s
 node tests/automation/headless.test.js  # automation API: 19 tests, ~2 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js  # page in real Chrome: 51 tests, ~2 min
+node tests/browser/browser.test.js  # page in real Chrome: 54 tests, ~2 min
 ```
 
 - All but the library suite need `scripts/build-core.sh` to have been run first.
