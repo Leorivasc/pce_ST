@@ -91,6 +91,8 @@
     let saved = loadConfig();
     let password = "";          // in memory only
     let sync = null;            // active coordinator while connected
+    let client = null;          // its WebDAV client (also lent to the hard-disk panel)
+    const listeners = [];
     let phase = saved.url ? "disconnected" : "unconfigured";
     let errorText = "";
     let pending = false;
@@ -128,7 +130,10 @@
       if (labelEl) labelEl.textContent = view.label;
       controlBtn.title = view.tip;
       controlBtn.setAttribute("aria-label", view.tip);
+      listeners.forEach(function (fn) { fn(); });
     }
+
+    function getClient() { return sync ? client : null; }
 
     function showMessage(text, kind) {
       messageEl.textContent = text || "";
@@ -212,8 +217,8 @@
     /* Verifies the remote, builds the coordinator and starts the first sync.
      * Shared by the dialog and by the automatic reconnection on load. */
     function establish(params) {
-      const client = remoteApi.createClient({ url: params.url, user: params.user, password: params.pass });
-      return client.connect().then(function (identity) {
+      const candidate = remoteApi.createClient({ url: params.url, user: params.user, password: params.pass });
+      return candidate.connect().then(function (identity) {
         const sameRemote = saved.url === params.url && saved.user === params.user &&
           saved.repoId === identity.repoId && (saved.scope || "workspace") === params.scope;
         saved = {
@@ -232,7 +237,8 @@
         password = params.pass;
         const factory = params.scope === "library" ? window.PCE_STRemoteLibrary : remoteApi;
         if (!factory) throw new Error("Library synchronization is unavailable in this build.");
-        sync = factory.createSync({ client: client, library: library, state: saved, save: persistState });
+        sync = factory.createSync({ client: candidate, library: library, state: saved, save: persistState });
+        client = candidate;
         return (sync.prepare ? sync.prepare() : Promise.resolve()).then(function () {
           phase = "connected";
           pending = true;
@@ -431,6 +437,13 @@
         refresh();
       });
     }
+
+    // For the hard-disk panel: the connected WebDAV client (null when not connected) and a
+    // callback on every change of the connection's state.
+    return {
+      getClient: getClient,
+      onChange: function (fn) { listeners.push(fn); },
+    };
   }
 
   window.PCE_STRemoteSyncUI = { init: init };

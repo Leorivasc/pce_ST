@@ -181,8 +181,9 @@ revisions, trash, packages) is independent of the machine.
 - **Server requirements** (CORS is enforced by the browser): the server must answer
   preflight `OPTIONS` without authentication and send
   `Access-Control-Allow-Origin: <the page's origin>`, `Allow-Methods: GET, HEAD, PUT,
-  MKCOL, DELETE, OPTIONS`, `Allow-Headers: Authorization, If-Match, If-None-Match,
-  Content-Type` and `Expose-Headers: ETag`. Nextcloud/ownCloud need those headers added in
+  MKCOL, DELETE, PROPFIND, OPTIONS`, `Allow-Headers: Authorization, If-Match, If-None-Match,
+  Content-Type, Depth` and `Expose-Headers: ETag` (PROPFIND and Depth only for listing
+  hard disks on the server). Nextcloud/ownCloud need those headers added in
   the reverse proxy for `/remote.php/dav/`, or serve PCE_ST from the same server.
   Typical URL: `https://server/remote.php/dav/files/<user>/PCE_ST/`.
 - **Tests**: the five remote tests of jsA8E ported to `tests/library/remote_*.test.js`
@@ -215,8 +216,19 @@ their own store and panel (`web/js/core/hd_library.js`, `PCE_STHardDiskLibrary`,
   (TOS letters the disks it finds in order), C: not emptied before D:, a disk in one unit only,
   no deleting a mounted disk.
 - Unique names (`Name (2).img`); images are multiples of 512 bytes, 1 KB to 32 MB.
-- WebDAV: an upload button, by hand only (decided with the user); not done yet.
-- Tests: `tests/library/hd_library.test.js` (in memory) and the browser tests of the panel.
+- WebDAV, by hand only (decided with the user; `web/js/app/hd_remote.js`,
+  `PCE_STHardDiskRemote`): it uses remote sync's connection (the floppy library's settings),
+  so the buttons are disabled until remote sync is connected. **To server** (per disk) saves
+  a mounted disk from the machine first and writes `harddisks/<name>` (the folder is created
+  with MKCOL); when the server already has that name the user is asked, and the PUT carries
+  `If-Match`, so a file another browser changed meanwhile is not overwritten (error
+  "changed"). **From server** lists `harddisks/` (PROPFIND, Depth 1) and adds the chosen disk
+  to the library as a new disk (`Name (2).img` when the name is taken). No manifest, no
+  automatic sync and no deletion on the server. The floppy sync's clean-up only touches
+  `blobs/`, so it never removes these files.
+- Tests: `tests/library/hd_library.test.js` (in memory), `tests/library/hd_remote.test.js`
+  (against the mock WebDAV server, which answers PROPFIND like Nextcloud) and the browser
+  tests of the panel.
 
 ## Decisions
 

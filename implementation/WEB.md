@@ -20,6 +20,7 @@ web/
     (ui.js also maps the arrow keys + Left Ctrl to the joystick: "keyboard joystick", pref pce_st_key_joystick)
     app/snapshot_ui.js     snapshot panel (PCE_STSnapshotUI)
     app/harddisk_ui.js     hard-disk panel, C: and D: (PCE_STHardDiskUI)
+    app/hd_remote.js       hard disks to and from the WebDAV server, by hand (PCE_STHardDiskRemote)
     app/disk_library_ui.js floppy library panel (PCE_STDiskLibraryUI)
     app/pce_st.js          entry point
     core/app_proxy.js      main-thread side of the machine (PCE_STAppProxy)

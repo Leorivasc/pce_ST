@@ -5,7 +5,9 @@
 //   - TOS only looks for hard disks when it boots, so mounting or unmounting on a running
 //     machine waits for a restart, and a dialog offers to restart now;
 //   - the guest's writes reach the image at once; the disk is saved into the library when
-//     the guest has stopped writing for QUIET_MS, and when it leaves the machine.
+//     the guest has stopped writing for QUIET_MS, and when it leaves the machine;
+//   - while remote sync is connected, a disk can be uploaded to the server's harddisks/
+//     folder and brought back from it, by hand only (js/app/hd_remote.js).
 (function () {
   "use strict";
 
@@ -27,9 +29,13 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
-  // options: { app (the proxy), library (PCE_STHardDiskLibrary instance), panel }
+  function formatDate(ms) { return ms ? new Date(ms).toLocaleString() : "date unknown"; }
+
+  // options: { app (the proxy), library (PCE_STHardDiskLibrary instance), panel,
+  //            remote (optional: { getClient(), onChange(fn) } from PCE_STRemoteSyncUI) }
   function init(options) {
     const app = options.app, library = options.library, panel = options.panel;
+    const remote = options.remote || null;
     const q = function (sel) { return panel.querySelector(sel); };
     const statusEl = q(".hd-status");
     const listEl = q(".hd-list");
@@ -38,6 +44,11 @@
     const uploadInput = q(".hd-upload-input");
     const dialog = q(".hd-restart-dialog");
     const dialogText = q(".hd-restart-text");
+    const fromServerBtn = q(".hd-from-server");
+    const serverDialog = q(".hd-server-dialog");
+    const serverList = q(".hd-server-list");
+    const NOT_CONNECTED = "Connect remote sync in the floppy library first.";
+    function client() { return remote ? remote.getClient() : null; }
     const units = [0, 1].map(function (u) {
       const card = q('.hd-unit[data-unit="' + u + '"]');
       return { name: card.querySelector(".hd-unit-name"), meta: card.querySelector(".hd-unit-meta"), unmount: card.querySelector(".hd-unmount") };
@@ -64,6 +75,9 @@
 
     function render() {
       const state = app.getState();
+      const connected = !!client();
+      fromServerBtn.disabled = busy || !connected;
+      fromServerBtn.title = connected ? "Bring a hard disk back from the server (folder harddisks/)." : NOT_CONNECTED;
       [0, 1].forEach(function (u) {
         const info = state.hardDisks ? state.hardDisks[u] : { disk: null, pending: null };
         const disk = info && info.disk, pending = info && info.pending;
@@ -113,6 +127,8 @@
         button("hd-mount-c", "C:", "Mount in C:", unit >= 0, function () { mount(0, d.id); });
         button("hd-mount-d", "D:", mounts[0] ? "Mount in D:" : "Mount a disk in C: first", unit >= 0 || !mounts[0], function () { mount(1, d.id); });
         button("hd-download", "Download", "Download the image", false, function () { downloadDisk(d.id); });
+        button("hd-to-server", "To server", connected ? "Upload this disk to the server (folder harddisks/)" : NOT_CONNECTED,
+          !connected, function () { toServer(d.id); });
         button("hd-delete", "Delete", unit >= 0 ? "Unmount it first" : "Delete this hard disk", unit >= 0, function () { removeDisk(d.id); });
         li.appendChild(actions);
         listEl.appendChild(li);
@@ -252,6 +268,89 @@
         setStatus("Downloaded " + rec.name + ".", "success");
       });
     }
+
+    // ---- the server (by hand only) ----
+
+    function toServer(id) {
+      return guarded("Uploading to the server...", async function () {
+        const remoteClient = client();
+        if (!remoteClient) throw new Error(NOT_CONNECTED);
+        const unit = inMachine.indexOf(id);
+        if (unit >= 0) await saveFromMachine(unit);
+        const rec = await library.get(id);
+        const result = await PCE_STHardDiskRemote.upload(remoteClient, rec.name, rec.bytes, {
+          confirmOverwrite: function (info) {
+            return window.confirm("The server already has " + info.name + " (" + formatSize(info.size) + ", " +
+              formatDate(info.lastModified) + ").\n\nReplace it with the disk in this library?");
+          },
+        });
+        if (result.status === "canceled") setStatus("Not uploaded: the server keeps its " + rec.name + ".", "");
+        else setStatus((result.status === "replaced" ? "Replaced " : "Uploaded ") + rec.name + " on the server.", "success");
+      });
+    }
+
+    function closeServerDialog() {
+      if (typeof serverDialog.close === "function") serverDialog.close(); else serverDialog.removeAttribute("open");
+    }
+
+    function showServerList(entries) {
+      serverList.textContent = "";
+      if (!entries.length) {
+        const empty = document.createElement("li");
+        empty.className = "hd-list-empty";
+        empty.textContent = "No hard disks on the server yet. Upload one with To server.";
+        serverList.appendChild(empty);
+      }
+      entries.forEach(function (entry) {
+        const li = document.createElement("li");
+        li.className = "hd-server-item";
+        const label = document.createElement("span");
+        label.className = "hd-item-name";
+        label.textContent = entry.name;
+        const meta = document.createElement("span");
+        meta.className = "hd-item-meta";
+        meta.textContent = formatSize(entry.size) + "  |  " + formatDate(entry.lastModified);
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "snapshot-btn hd-server-add";
+        add.textContent = "Add to library";
+        add.title = "Copy " + entry.name + " into the hard-disk library";
+        add.addEventListener("click", function () { closeServerDialog(); fromServer(entry.name); });
+        const actions = document.createElement("span");
+        actions.className = "hd-item-actions";
+        actions.appendChild(add);
+        li.appendChild(label);
+        li.appendChild(meta);
+        li.appendChild(actions);
+        serverList.appendChild(li);
+      });
+      if (typeof serverDialog.showModal === "function" && !serverDialog.open) serverDialog.showModal();
+      else serverDialog.setAttribute("open", "");
+    }
+
+    function openServer() {
+      return guarded("Listing the server...", async function () {
+        const remoteClient = client();
+        if (!remoteClient) throw new Error(NOT_CONNECTED);
+        const entries = await PCE_STHardDiskRemote.list(remoteClient);
+        showServerList(entries);
+        setStatus(entries.length + " hard disk(s) on the server.", "");
+      });
+    }
+
+    function fromServer(name) {
+      return guarded("Downloading " + name + " from the server...", async function () {
+        const remoteClient = client();
+        if (!remoteClient) throw new Error(NOT_CONNECTED);
+        const bytes = await PCE_STHardDiskRemote.download(remoteClient, name);
+        const added = await library.add(name, bytes);
+        setStatus("Added " + added.name + " from the server.", "success");
+      });
+    }
+
+    fromServerBtn.addEventListener("click", openServer);
+    q(".hd-server-close").addEventListener("click", closeServerDialog);
+    if (remote) remote.onChange(render);
 
     function removeDisk(id) {
       return guarded("Deleting...", async function () {

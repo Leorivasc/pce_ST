@@ -1,8 +1,8 @@
 # CLAUDE.md
 
 PCE_ST is an Atari ST emulator for the browser (PCE core compiled to WebAssembly,
-JavaScript shell). It already has a test suite (about 90 tests in plain Node, no
-framework). The goal is to **keep improving testing gradually**, without stopping
+JavaScript shell). It already has a test suite (well over 100 tests in plain Node,
+no framework). The goal is to **keep improving testing gradually**, without stopping
 feature work and without rewriting what already works.
 
 Read `implementation/NOTES.md` before planning and update it after every
@@ -13,6 +13,7 @@ improvement. `README.md` has the full setup and troubleshooting.
 - **Everything that goes into the repository is in English**: documentation, UI
   text, messages, code comments, test names and commit messages. We may talk in
   another language.
+  **Language simplicity**: Use simple english as in ASD-STE100, so that explanations are human readable.
 - **No external dependencies** in the project's code. Use Node's standard library
   and what is already in the repo. There is no `npm install` step.
 - **Compatibility fixes are generic.** Never patch for one application or game.
@@ -24,15 +25,17 @@ improvement. `README.md` has the full setup and troubleshooting.
 
 Prerequisite: the core must be built (`scripts/build-core.sh`, 30 s - 2 min; needs
 emsdk; PCE's source is in `third_party/pce/`; see `README.md`). Run everything from
-the repo root. On Windows, build and test inside WSL (`README.md`, "On Windows").
+the repo root. On Windows, build and test inside WSL (`README.md`, "On Windows"); with
+the repo on a Windows drive the build works in `~/.cache/pce_st_build/` and copies the
+core into `build/out/` (`NOTES.md`, finding 38).
 
 | Suite | Command | Time |
 |---|---|---|
 | Core in Node (29 tests) | `node tests/core/core.test.js` | ~1.5 min |
-| Library (15 files) | `for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
+| Library (17 files) | `for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
 | Automation API (19 tests) | `node tests/automation/headless.test.js` | ~2 min |
 | MCP server | `node tests/automation/mcp.test.js` | ~4 s |
-| Page in real Chrome (49 tests) | `node tests/browser/browser.test.js` | ~2 min |
+| Page in real Chrome (50 tests) | `node tests/browser/browser.test.js` | ~2 min |
 
 - **One test:** `--only=<part of its name>`, for example
   `node tests/browser/browser.test.js --only="ROM library"`.

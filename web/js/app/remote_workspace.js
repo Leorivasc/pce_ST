@@ -52,6 +52,60 @@
     return url.toString();
   }
 
+  function decodeXml(text) {
+    return String(text).replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos);/gi, function (all, code) {
+      const named = { lt: "<", gt: ">", amp: "&", quot: "\"", apos: "'" }[code.toLowerCase()];
+      if (named) return named;
+      const value = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(value) ? String.fromCodePoint(value) : all;
+    });
+  }
+
+  function decodePath(pathname) {
+    return pathname.split("/").map(function (part) {
+      try { return decodeURIComponent(part); } catch { return part; }
+    }).join("/");
+  }
+
+  /* Reads a PROPFIND (Depth 1) answer for the folder at `folderUrl`. Returns its entries
+   * in the server's order, without the folder itself: [{name, folder, size, lastModified
+   * (ms, 0 when unknown), etag}]. Tolerates any namespace prefix (d:, D:, none) and
+   * relative or absolute hrefs; no XML parser is needed (none exists in workers or Node). */
+  function parseMultistatus(xml, folderUrl) {
+    const base = new URL(folderUrl);
+    const self = decodePath(base.pathname).replace(/\/+$/, "");
+    function field(body, local) {
+      const match = new RegExp("<(?:[\\w.-]+:)?" + local + "(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w.-]+:)?" + local + "\\s*>", "i").exec(body);
+      return match ? decodeXml(match[1]).trim() : "";
+    }
+    const entries = [];
+    String(xml || "").split(/<(?:[\w.-]+:)?response(?=[\s>])/i).slice(1).forEach(function (part) {
+      const body = part.split(/<\/(?:[\w.-]+:)?response\s*>/i)[0];
+      const href = field(body, "href");
+      if (!href) return;
+      let entryPath;
+      try {
+        entryPath = decodePath(new URL(href, base).pathname).replace(/\/+$/, "");
+      } catch {
+        return;
+      }
+      if (entryPath === self) return;
+      const name = entryPath.substring(entryPath.lastIndexOf("/") + 1);
+      if (!name) return;
+      entries.push({
+        name: name,
+        folder: /<(?:[\w.-]+:)?collection[\s/>]/i.test(body),
+        size: Number(field(body, "getcontentlength")) || 0,
+        lastModified: Date.parse(field(body, "getlastmodified")) || 0,
+        etag: field(body, "getetag"),
+      });
+    });
+    return entries;
+  }
+
+  const PROPFIND_BODY = '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop>' +
+    "<d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>";
+
   function basicAuth(user, password) {
     const bytes = new TextEncoder().encode(String(user) + ":" + String(password));
     let binary = "";
@@ -153,13 +207,35 @@
       });
     }
 
-    /* Resolves to {status:"missing"} | {status:"ok", etag, lastModified} (ms, 0
-     * when the server sends none), without the body. */
+    /* Resolves to {status:"missing"} | {status:"ok", etag, lastModified, size} (ms and
+     * bytes, 0 when the server sends none), without the body. */
     function head(name) {
       return request("HEAD", name).then(function (response) {
         if (response.status === 404) return { status: "missing" };
         if (!response.ok) throw new RemoteError("http", "Server error " + response.status + " checking " + name + ".");
-        return { status: "ok", etag: etagOf(response), lastModified: Date.parse(response.headers.get("Last-Modified") || "") || 0 };
+        return {
+          status: "ok",
+          etag: etagOf(response),
+          lastModified: Date.parse(response.headers.get("Last-Modified") || "") || 0,
+          size: Number(response.headers.get("Content-Length")) || 0,
+        };
+      });
+    }
+
+    /* Lists a folder (PROPFIND, Depth 1; needs PROPFIND in the CORS methods and Depth in
+     * the allowed headers). Resolves to null when the folder does not exist, otherwise to
+     * the entries of parseMultistatus. */
+    function list(folder) {
+      const headers = { Depth: "1", "Content-Type": "application/xml; charset=utf-8" };
+      return request("PROPFIND", folder, { headers: headers, body: PROPFIND_BODY }).then(function (response) {
+        if (response.status === 404) return null;
+        if (response.status === 405) {
+          throw new RemoteError("http", "The server does not allow PROPFIND (check the CORS methods).");
+        }
+        if (response.status !== 207 && !response.ok) {
+          throw new RemoteError("http", "Server error " + response.status + " listing " + folder + ".");
+        }
+        return response.text().then(function (xml) { return parseMultistatus(xml, baseUrl + folder); });
       });
     }
 
@@ -239,6 +315,7 @@
       putFile: putFile,
       exists: exists,
       head: head,
+      list: list,
       deleteFile: deleteFile,
       mkcol: mkcol,
       connect: connect,
@@ -416,6 +493,7 @@
     hasRemoteChanged: hasRemoteChanged,
     RemoteError: RemoteError,
     normalizeUrl: normalizeUrl,
+    parseMultistatus: parseMultistatus,
     createClient: createClient,
     createSync: createSync,
     fingerprint: fingerprint,

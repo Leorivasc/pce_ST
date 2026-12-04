@@ -492,6 +492,9 @@
             <i class="fa-solid fa-upload" aria-hidden="true"></i>&nbsp;Upload
           </button>
           <input type="file" class="hd-upload-input" hidden />
+          <button type="button" class="snapshot-btn hd-from-server" disabled title="Connect remote sync in the floppy library first.">
+            <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>&nbsp;From server
+          </button>
         </div>
         <div class="snapshot-body hd-units">
           <div class="snapshot-card hd-unit" data-unit="0">
@@ -517,6 +520,14 @@
           <div class="hd-restart-actions">
             <button type="button" class="snapshot-btn hd-restart-now">Restart now</button>
             <button type="button" class="snapshot-btn hd-restart-later">Later</button>
+          </div>
+        </dialog>
+        <dialog class="hd-server-dialog" aria-labelledby="hdServerTitle">
+          <h2 id="hdServerTitle">Hard disks on the server</h2>
+          <p class="hd-server-text">Folder harddisks/ of the remote-sync folder. A disk you add here becomes a new disk in the library.</p>
+          <ul class="hd-server-list" aria-label="Hard disks on the server"></ul>
+          <div class="hd-restart-actions">
+            <button type="button" class="snapshot-btn hd-server-close">Close</button>
           </div>
         </dialog>
       </section>
@@ -625,6 +636,7 @@
     <script src="js/app/snapshot_ui.js"></script>
     <script src="js/app/harddisk_ui.js"></script>
     <script src="js/app/remote_workspace.js"></script>
+    <script src="js/app/hd_remote.js"></script>
     <script src="js/app/remote_library.js"></script>
     <script src="js/app/remote_sync_ui.js"></script>
     <script src="js/app/joystick.js"></script>

@@ -24,6 +24,8 @@ repository is English. (Decision of 2026-11-15; see "Decisions made".)
   are separate features): layout schemes with side panels, disk library and its UI
   (step 3), HostFS, snapshot UI, persistent ROM library, remote sync, the
   automation API/MCP (step 4), physical gamepad, assembler and debugger UI.
+- ACSI hard disks (branch `harddrive`): core, APIs, library, panel and WebDAV by hand: **done**
+  (findings 34-37).
 - Phase 2, step 3 (media and library): **done** (3a-3d: library core, panel and Work layout, ROM library, workspace, guest changes saved, FAT12 contents view, MSA; see `LIBRARY.md`).
 
 ## How to build and test the core
@@ -35,10 +37,10 @@ repository" below); `PCE_SRC` builds against another tree.
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
 node tests/core/core.test.js                       # 29 tests, ~1.5 min
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library; do node tests/library/$t.test.js || break; done   # 15 files, ~10 s
+for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 17 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js                 # 49 tests in real Chrome, ~2 min
+node tests/browser/browser.test.js                 # 50 tests in real Chrome, ~2 min
 node scripts/serve.js [port]                       # the page at http://127.0.0.1:8080/
 node tests/core/core.test.js --only=floppy         # a single test
 node tests/core/core.test.js /other/rom.img        # with another ROM
@@ -53,8 +55,10 @@ the browser suite (with fewer tests); timings vary a lot with the machine.
   `PCE_STCoreFactory`) and `pce_st_core.wasm` (~360 KB). The JS loads the `.wasm`
   by name. `build/` is in `.gitignore`.
 - The script copies `third_party/pce/` (working tree, so uncommitted patches are
-  built) to `build/pce-src` and compiles the copy; it never writes into
-  `third_party/pce/`. Until 2026-11-19 the project's own code was all in `core/`
+  built) to `<work>/pce-src` and compiles the copy; it never writes into
+  `third_party/pce/`. `<work>` is `build/`, except on WSL with the project on a
+  Windows drive, where it is `~/.cache/pce_st_build/...` (finding 38); the core is
+  copied into `build/out/` only when the build succeeds. Until 2026-11-19 the project's own code was all in `core/`
   and PCE was not patched; patches are now allowed (see below).
 - Tested versions: Emscripten **7.0.0**, PCE `b2e4b44`, EmuTOS 1.4; on Ubuntu
   24.04 with Node 18.19.1 and Python 3.12, and (2026-11-19) on Windows 11 with
@@ -256,7 +260,7 @@ persistence and snapshots arrive in steps 3 and 4.
 ## What was verified and what was not
 
 This section records the first verification round (16 core tests, 38 browser tests); today
-the suites have 29 core tests, 15 library files, 19 automation tests, the MCP test and 49
+the suites have 29 core tests, 17 library files, 19 automation tests, the MCP test and 50
 browser tests, and later findings list what each change verified.
 
 Verified in Node (16 tests): EmuTOS boot to the desktop in mono (640×400) and in
@@ -580,6 +584,76 @@ when rerun alone and in 5 further full runs of the suite, so 1 failure in 7 runs
   disks in real browsers (Firefox, Safari); what happens if the page closes while a 32 MB save is
   still being written (`pagehide` is best effort).
 - **Next step:** the WebDAV upload button.
+
+## Finding 37: ACSI hard disks, step 4: to and from the WebDAV server (2026-12-04)
+
+- **Decisions (user):** uploading a disk whose name is already on the server **asks, then
+  overwrites**; besides uploading, disks can be **brought back** from the server (this needs
+  PROPFIND, a new CORS requirement, accepted).
+- **How:** `web/js/app/hd_remote.js` (`PCE_STHardDiskRemote`) over remote sync's own WebDAV
+  client, which `PCE_STRemoteSyncUI.init` now returns (`getClient`, `onChange`); the panel's
+  buttons are disabled until remote sync is connected. Files live in `harddisks/<name>`; HEAD
+  before the PUT gives size and date for the question, and the PUT carries `If-Match`
+  (`If-None-Match: *` for a new file), so a file changed by another browser while the user was
+  deciding is not overwritten. A mounted disk is saved from the machine before it is uploaded.
+  The client gained `list(folder)` (PROPFIND, Depth 1) and `parseMultistatus`, a tolerant
+  regex reader (any namespace prefix, relative or absolute hrefs), because workers and Node
+  have no XML parser. `head()` now also reports `size` (Content-Length).
+- **Tests:** `tests/library/hd_remote.test.js` (13: multistatus in Nextcloud, default-namespace
+  and `D:` forms; empty or missing folder; upload creates the folder; odd names with `#`, `%`
+  and spaces; ask/accept/decline; a change on the server while asking; wrong password;
+  download and a missing file) and one browser test (buttons off until connected, upload,
+  decline, replace, list, add back as `Work (2).img`, compared by SHA-256). The mock WebDAV
+  server answers PROPFIND like Nextcloud and sends Content-Length on HEAD. Checked by breaking
+  on purpose the `If-Match`, the parser's self-entry filter and the panel's question: each made
+  its test fail. All five suites pass (core 39 s, library 5 s, automation 63 s, MCP 2 s,
+  browser 94 s under WSL).
+- **Build trap (2026-12-04):** the core could no longer be built on this machine; see finding 38.
+- **Not verified:** a real Nextcloud (PROPFIND answer, ETag on HEAD, CORS with PROPFIND and
+  Depth); uploads of 32 MB disks over a slow connection (no progress is shown).
+
+## Finding 38: the core stopped building on a Windows drive under WSL (2026-12-04)
+
+The project is developed on three machines. On one of them (Windows 11 with WSL 2, the
+repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had worked on
+2026-11-19 and failed on 2026-12-04.
+
+- **Symptom.** `configure` stopped with "C compiler cannot create executables". Its log showed
+  `llvm-objcopy: error: 'a.wasm': No such file or directory`, although `a.wasm` was on disk.
+  A one-line C program failed the same way in any folder on `/mnt/c` and built fine in `/tmp`.
+- **Cause, narrowed down with plain file operations** (Python in WSL; no tracing tools were
+  installed): on `/mnt/c`, a file that has just been **renamed** is invisible for about 3 to 13 ms
+  (`stat` and `open` answer `ENOENT`), whatever its extension and in any folder; then it
+  appears. Writing, `mmap`, `fchmod` and the rename itself work. WSL's own disk never shows
+  it. `llvm-objcopy`, which `emcc` runs after every link, writes a temporary file, renames it
+  over the output and opens it at once, so it always falls into that window.
+- **What changed on that machine** between the two dates: WSL did not (3.0.5, installed
+  2026-10-29); a Windows security update (KB5132061, 2026-11-23); and the **CrowdStrike Falcon
+  sensor** (updated 2026-12-01 21:14, reboot at 21:40). An endpoint-protection file-system
+  filter that inspects renames would explain a window of a few milliseconds, but this is
+  **not confirmed**: listing the filters (`fltmc`) and the exclusions needs administrator
+  rights. The other two machines may not have the problem at all.
+- **Second fault it exposed:** the script deleted `build/out/` before building, so the failed
+  build also removed the previous core and every suite failed afterwards (it happened twice
+  that day, once from a build started by hand).
+- **Change (decided with the user):** `scripts/build_dirs.sh` chooses the work directory: on
+  WSL with the project under `/mnt/*`, `~/.cache/pce_st_build/<name>-<checksum of the path>`
+  (one per checkout, reused between builds); otherwise `build/`, as before (Linux, a project
+  inside WSL, GitHub Actions). `PCE_ST_BUILD_DIR` overrides it (`PCE_ST_BUILD_DIR=build`
+  restores the old behavior). The script links into `<work>/stage/` and only then **copies**
+  the two files into `build/out/` (a copy, not a rename, so the window does not matter), so
+  a failed build leaves the previous core in place. The output path is unchanged, so the tests,
+  `serve.js` and `make-dist.sh` are not affected.
+- **Tests:** `tests/library/build_script.test.js` (10): the directory choice in each case, and
+  the whole script run in a temporary copy of the project with a fake PCE tree and a fake
+  `emcc`: a success fills `build/out/` and writes nothing else into the project's `build/`; a
+  failure in `configure` leaves the old core. Both end-to-end tests failed with the old script.
+  The real build from `/mnt/c` then took 21 s on that machine.
+- **Not verified:** the other two machines (they should take the same path if they build on
+  a Windows drive under WSL, and the old one otherwise); whether an exclusion in CrowdStrike
+  removes the window.
+- Leftovers of earlier builds in the project's `build/` (`pce-src/`, `bin/`, logs) are no
+  longer used on WSL with `/mnt/*` and can be deleted.
 
 ## PCE inside the repository (2026-11-19)
 

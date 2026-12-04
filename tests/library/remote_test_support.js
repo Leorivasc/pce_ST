@@ -1,7 +1,7 @@
 /* global __dirname, console, require, setTimeout, clearTimeout, module */
 
 // Shared fixtures for the remote synchronization tests: an in-process
-// WebDAV-like server (Basic auth, ETag, If-Match, If-None-Match, MKCOL) and
+// WebDAV-like server (Basic auth, ETag, If-Match, If-None-Match, MKCOL, PROPFIND) and
 // independent in-memory libraries that stand for separate browsers.
 const fs = require("node:fs");
 const http = require("node:http");
@@ -38,7 +38,7 @@ function startServer(options) {
     if (options && options.cors) {
       // For browser tests: the page is served from another origin.
       res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, PUT, DELETE, MKCOL, OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, PUT, DELETE, MKCOL, PROPFIND, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-None-Match, Depth");
       res.setHeader("Access-Control-Expose-Headers", "ETag, Last-Modified");
       if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
@@ -59,8 +59,34 @@ function startServer(options) {
         stats.gets++;
         if (!current) { res.writeHead(404); res.end(); return; }
         headers["Last-Modified"] = new Date(current.modified).toUTCString();
+        headers["Content-Length"] = current.body.length;
         if (req.headers["if-none-match"] === current.etag) { res.writeHead(304, headers); res.end(); return; }
         res.writeHead(200, headers); res.end(req.method === "GET" ? current.body : undefined); return;
+      }
+      if (req.method === "PROPFIND") {
+        // Depth 1, answered like Nextcloud: d: prefix, percent-encoded hrefs, the folder first.
+        if (!dirs.has(name)) { res.writeHead(404); res.end(); return; }
+        const href = function (n) { return "/dav/" + n.split("/").map(encodeURIComponent).join("/"); };
+        const ok = "<d:status>HTTP/1.1 200 OK</d:status>";
+        let xml = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">' +
+          "<d:response><d:href>" + href(name) + "</d:href><d:propstat><d:prop><d:resourcetype><d:collection/>" +
+          "</d:resourcetype></d:prop>" + ok + "</d:propstat></d:response>";
+        dirs.forEach(function (dir) {
+          const rest = dir.substring(name.length);
+          if (dir !== name && dir.indexOf(name) === 0 && rest.indexOf("/") === rest.length - 1) {
+            xml += "<d:response><d:href>" + href(dir) + "</d:href><d:propstat><d:prop><d:resourcetype><d:collection/>" +
+              "</d:resourcetype></d:prop>" + ok + "</d:propstat></d:response>";
+          }
+        });
+        files.forEach(function (file, fileName) {
+          if (fileName.indexOf(name) !== 0 || fileName.substring(name.length).indexOf("/") >= 0) return;
+          xml += "<d:response><d:href>" + href(fileName) + "</d:href><d:propstat><d:prop><d:resourcetype/>" +
+            "<d:getcontentlength>" + file.body.length + "</d:getcontentlength><d:getlastmodified>" +
+            new Date(file.modified).toUTCString() + "</d:getlastmodified><d:getetag>" +
+            file.etag.replace(/"/g, "&quot;") + "</d:getetag></d:prop>" + ok + "</d:propstat></d:response>";
+        });
+        res.writeHead(207, { "Content-Type": "application/xml; charset=utf-8" });
+        res.end(xml + "</d:multistatus>"); return;
       }
       if (req.method === "MKCOL") {
         if (dirs.has(name)) { res.writeHead(405); res.end(); return; }

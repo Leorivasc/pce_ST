@@ -1112,6 +1112,70 @@ test("remote sync: the panel connects to a WebDAV server and uploads the library
   }
 });
 
+test("hard disks go to the server by hand, ask before overwriting, and come back as a new disk", async function () {
+  const { startServer } = require("../library/remote_test_support.js");
+  const crypto = require("node:crypto");
+  const remote = await startServer({ cors: true });
+  const page = await openPage();
+  const SHA = function (expr) {
+    return "Promise.resolve(" + expr + ").then(function(b){return crypto.subtle.digest('SHA-256',b);})" +
+      ".then(function(h){return Array.from(new Uint8Array(h)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');})";
+  };
+  const serverSha = function () { return crypto.createHash("sha256").update(remote.files.get("harddisks/Work.img").body).digest("hex"); };
+  const status = "document.querySelector('#hardDiskPanel .hd-status').textContent";
+  try {
+    await page.evaluate("__click('btnHardDisks')");
+    await page.evaluate("(function(){var p=document.getElementById('hardDiskPanel');p.querySelector('.hd-new-name').value='Work.img';p.querySelector('.hd-size').value='8';p.querySelector('.hd-create').click();return true;})()");
+    await page.waitFor(hdItemButton("Work.img", "hd-to-server") + " !== undefined", 5000, "the disk is listed");
+    assert.deepStrictEqual(await page.evaluate("[document.querySelector('#hardDiskPanel .hd-from-server').disabled, " + hdItemButton("Work.img", "hd-to-server") + ".disabled]"),
+      [true, true], "no server buttons before remote sync is connected");
+
+    await page.evaluate("document.querySelector('.disklib-remote-btn').click()");
+    await page.evaluate("(function(){var d=document.querySelector('.remoteSyncDialog');" +
+      "function set(c,v){var e=d.querySelector(c);e.value=v;e.dispatchEvent(new Event('input'));}" +
+      "set('.remote-url','" + remote.url + "');set('.remote-user','leo');set('.remote-password','secret');" +
+      "d.querySelector('.remote-connect').click();return true;})()");
+    await page.waitFor("!document.querySelector('#hardDiskPanel .hd-from-server').disabled && !" + hdItemButton("Work.img", "hd-to-server") + ".disabled", 15000, "server buttons enabled once connected");
+
+    // A new upload creates harddisks/Work.img with the library's bytes.
+    await page.evaluate(hdItemButton("Work.img", "hd-to-server") + ".click()");
+    await page.waitFor(status + " === 'Uploaded Work.img on the server.'", 15000, "uploaded");
+    const id = "PCE_ST_HD_LIBRARY.list().then(function(l){return l.filter(function(d){return d.name==='Work.img';})[0].id;})";
+    const librarySha = SHA(id + ".then(function(i){return PCE_ST_HD_LIBRARY.get(i);}).then(function(r){return r.bytes;})");
+    assert.strictEqual(serverSha(), await page.evaluate(librarySha));
+
+    // Same name again: the user is asked; No leaves the server alone.
+    const puts = remote.stats.puts;
+    await page.evaluate("window.confirm=function(m){window.__asked=m;return false;};" + hdItemButton("Work.img", "hd-to-server") + ".click()");
+    await page.waitFor(status + " === 'Not uploaded: the server keeps its Work.img.'", 15000, "declined");
+    assert.match(await page.evaluate("window.__asked"), /already has Work\.img \(8 MB,/);
+    assert.strictEqual(remote.stats.puts, puts, "nothing was written");
+
+    // The disk changes in the library; Yes replaces the server's copy.
+    await page.evaluate(id + ".then(function(i){return PCE_ST_HD_LIBRARY.get(i).then(function(r){var b=new Uint8Array(r.bytes);b[b.length-1]=0x5a;return PCE_ST_HD_LIBRARY.save(i,b);});})");
+    await page.evaluate("window.confirm=function(){return true;};" + hdItemButton("Work.img", "hd-to-server") + ".click()");
+    await page.waitFor(status + " === 'Replaced Work.img on the server.'", 15000, "replaced");
+    assert.strictEqual(remote.files.get("harddisks/Work.img").body[8 * 1024 * 1024 - 1], 0x5a);
+    assert.strictEqual(serverSha(), await page.evaluate(librarySha));
+
+    // From server lists the folder; adding the disk makes a new library disk with its bytes.
+    await page.evaluate("document.querySelector('#hardDiskPanel .hd-from-server').click()");
+    await page.waitFor("document.querySelector('#hardDiskPanel .hd-server-dialog').open", 15000, "the server dialog");
+    assert.deepStrictEqual(await page.evaluate("Array.from(document.querySelectorAll('#hardDiskPanel .hd-server-item')).map(function(li){return [li.querySelector('.hd-item-name').textContent, li.querySelector('.hd-item-meta').textContent.split('  |  ')[0]];})"),
+      [["Work.img", "8 MB"]]);
+    await page.evaluate("document.querySelector('#hardDiskPanel .hd-server-item .hd-server-add').click()");
+    await page.waitFor(status + " === 'Added Work (2).img from the server.'", 15000, "added from the server");
+    assert.strictEqual(await page.evaluate("document.querySelector('#hardDiskPanel .hd-server-dialog').open"), false);
+    assert.deepStrictEqual(await page.evaluate(HD_LIST), ["Work (2).img", "Work.img"]);
+    const copySha = SHA("PCE_ST_HD_LIBRARY.list().then(function(l){return PCE_ST_HD_LIBRARY.get(l.filter(function(d){return d.name==='Work (2).img';})[0].id);}).then(function(r){return r.bytes;})");
+    assert.strictEqual(await page.evaluate(copySha), serverSha());
+    await noPageErrors(page);
+  } finally {
+    await page.close();
+    remote.server.close();
+  }
+});
+
 test("a floppy can be built from loose files and from a folder, and mounted", async function () {
   const page = await openPage();
   const tag = "B" + Date.now().toString(36).toUpperCase().slice(-6);

@@ -123,8 +123,8 @@ origin with the exact origin of the page:
 # modules: a2enmod headers rewrite
 <Location "/remote.php/dav/">
     Header always set Access-Control-Allow-Origin  "https://pce.example.org"
-    Header always set Access-Control-Allow-Methods "GET, HEAD, PUT, MKCOL, DELETE, OPTIONS"
-    Header always set Access-Control-Allow-Headers "Authorization, If-Match, If-None-Match, Content-Type"
+    Header always set Access-Control-Allow-Methods "GET, HEAD, PUT, MKCOL, DELETE, PROPFIND, OPTIONS"
+    Header always set Access-Control-Allow-Headers "Authorization, If-Match, If-None-Match, Content-Type, Depth"
     Header always set Access-Control-Expose-Headers "ETag, Last-Modified"
     Header always set Access-Control-Max-Age "600"
     Header always set Vary "Origin"
@@ -143,6 +143,9 @@ Points that commonly go wrong:
   `*` also works here because the page sends no cookies, but a fixed origin is safer.
 - `MKCOL` and `DELETE` must be in the allowed methods (the library creates `blobs/` and
   cleans up with them); `ETag` must be in `Expose-Headers`, or sync stops with "no ETag".
+- `PROPFIND` (and the `Depth` header) is only used by the hard-disk panel's **From server**
+  button, which lists the `harddisks/` folder. Without it, floppy sync and **To server**
+  still work.
 - Nextcloud may add its own `Access-Control-*` headers on some routes: duplicates break
   the check. Test with the command below.
 - If a reverse proxy sits in front of Apache, the `Header` lines must be in the

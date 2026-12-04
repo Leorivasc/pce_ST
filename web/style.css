@@ -4812,7 +4812,8 @@ canvas.crtEnabled {
   min-height: 0;
   overflow-y: auto;
 }
-.hardDiskPanel .hd-item {
+.hardDiskPanel .hd-item,
+.hardDiskPanel .hd-server-item {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4841,7 +4842,8 @@ canvas.crtEnabled {
   color: var(--sub-panel-dim);
   font-size: var(--fs-xs);
 }
-.hd-restart-dialog {
+.hd-restart-dialog,
+.hd-server-dialog {
   max-width: min(420px, calc(100vw - 32px));
   background: var(--panel);
   color: var(--text);
@@ -4849,14 +4851,17 @@ canvas.crtEnabled {
   border-radius: 8px;
   padding: 16px;
 }
-.hd-restart-dialog::backdrop {
+.hd-restart-dialog::backdrop,
+.hd-server-dialog::backdrop {
   background: rgba(0, 0, 0, 0.55);
 }
-.hd-restart-dialog h2 {
+.hd-restart-dialog h2,
+.hd-server-dialog h2 {
   margin: 0 0 8px;
   font-size: var(--fs-base);
 }
-.hd-restart-dialog p {
+.hd-restart-dialog p,
+.hd-server-dialog p {
   margin: 0 0 14px;
   font-size: var(--fs-sm);
   line-height: 1.5;
@@ -4865,4 +4870,16 @@ canvas.crtEnabled {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+.hd-server-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-width: none;
+}
+.hd-server-dialog .hd-server-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--sub-panel-inner-border);
 }

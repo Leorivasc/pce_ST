@@ -6,11 +6,18 @@
 #   PCE_SRC    PCE source tree       (default third_party/pce, the vendored copy)
 #   EMSDK_DIR  emsdk installation    (default ~/emsdk)
 #   JOBS       make jobs             (default nproc)
+#   PCE_ST_BUILD_DIR  work directory (copy of PCE, objects, logs); see below
 #
 # Output: build/out/pce_st_core.js (module, MODULARIZE) and pce_st_core.wasm.
 # PCE's main(), its main loop and SDL are not used: core/st_glue.c is linked.
 # It does not modify PCE_SRC: it builds a copy of it (working tree, so uncommitted
 # patches are included; a .git directory is left out).
+#
+# Work directory (scripts/build_dirs.sh): build/ on Linux and when the project is inside
+# WSL; on WSL with the project on a Windows drive (/mnt/*), a directory in WSL's own cache
+# (~/.cache/pce_st_build/...), because emcc's last step can fail on /mnt/c (NOTES.md,
+# finding 38). Either way the core ends up in build/out/, and only when the build
+# succeeds: a failed build leaves the previous core in place.
 
 set -euo pipefail
 
@@ -19,9 +26,14 @@ PCE_SRC=${PCE_SRC:-$PROJECT_DIR/third_party/pce}
 EMSDK_DIR=${EMSDK_DIR:-$HOME/emsdk}
 JOBS=${JOBS:-$(nproc)}
 
-BUILD_DIR=$PROJECT_DIR/build
+# shellcheck source=build_dirs.sh
+source "$PROJECT_DIR/scripts/build_dirs.sh"
+IS_WSL=0
+pce_st_is_wsl && IS_WSL=1
+BUILD_DIR=$(pce_st_work_dir "$PROJECT_DIR" "$IS_WSL")
 SRC_DIR=$BUILD_DIR/pce-src
-OUT_DIR=$BUILD_DIR/out
+STAGE_DIR=$BUILD_DIR/stage
+OUT_DIR=$PROJECT_DIR/build/out
 
 if ! command -v emcc >/dev/null 2>&1; then
   [[ -f $EMSDK_DIR/emsdk_env.sh ]] || { echo "ERROR: cannot find emcc or $EMSDK_DIR/emsdk_env.sh" >&2; exit 1; }
@@ -33,10 +45,12 @@ echo "emcc: $(emcc --version | head -1)"
 [[ -f $PCE_SRC/configure && -d $PCE_SRC/src/arch/atarist ]] \
   || { echo "ERROR: $PCE_SRC is not a PCE source tree" >&2; exit 1; }
 echo "PCE: $PCE_SRC"
+echo "Work directory: $BUILD_DIR"
 
-# Fresh copy of the source, without artifacts from earlier builds.
-rm -rf "$SRC_DIR" "$OUT_DIR"
-mkdir -p "$SRC_DIR" "$OUT_DIR" "$BUILD_DIR/bin"
+# Fresh copy of the source, without artifacts from earlier builds. build/out/ is not
+# touched until the new core is complete.
+rm -rf "$SRC_DIR" "$STAGE_DIR"
+mkdir -p "$SRC_DIR" "$STAGE_DIR" "$BUILD_DIR/bin"
 tar -C "$PCE_SRC" --exclude=./.git -cf - . | tar -x -C "$SRC_DIR"
 
 # PCE's scripts call "python".
@@ -70,7 +84,7 @@ EXPORTS=$(grep -o 'pce_st_[a-z0-9_]*' "$PROJECT_DIR/core/st_glue.c" | sort -u \
 EXPORTS="$EXPORTS,_malloc,_free"
 
 # shellcheck disable=SC2086
-emcc $CFLAGS $OBJS "$BUILD_DIR/st_glue.o" -lm -o "$OUT_DIR/pce_st_core.js" \
+emcc $CFLAGS $OBJS "$BUILD_DIR/st_glue.o" -lm -o "$STAGE_DIR/pce_st_core.js" \
   --no-entry -Wl,--wrap=time -Wl,--wrap=localtime -Wl,--wrap=wd179x_set_cmd -Wl,--wrap=dsk_write_lba \
   -sMODULARIZE=1 -sEXPORT_NAME=PCE_STCoreFactory \
   -sENVIRONMENT=web,worker,node \
@@ -78,6 +92,10 @@ emcc $CFLAGS $OBJS "$BUILD_DIR/st_glue.o" -lm -o "$OUT_DIR/pce_st_core.js" \
   -sEXPORTED_FUNCTIONS="$EXPORTS" \
   -sEXPORTED_RUNTIME_METHODS=FS,HEAPU8,UTF8ToString,stringToUTF8,lengthBytesUTF8 \
   > "$BUILD_DIR/link.log" 2>&1 || { cat "$BUILD_DIR/link.log" | cut -c1-250 | head -20; echo "ERROR: link failed" >&2; exit 1; }
+
+# Only now replace the previous core. A plain copy (no rename), which is safe on /mnt/c.
+mkdir -p "$OUT_DIR"
+cp "$STAGE_DIR/pce_st_core.js" "$STAGE_DIR/pce_st_core.wasm" "$OUT_DIR/"
 
 echo "OK -> $OUT_DIR"
 ls -la "$OUT_DIR"

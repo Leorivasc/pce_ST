@@ -34,6 +34,10 @@ package is a snap, which does not run well under WSL; install Google Chrome's
 `.deb` instead and run the browser tests with `CHROME=/usr/bin/google-chrome`.
 `.gitattributes` keeps the shell scripts with LF endings even when Git converts
 the checkout to CRLF (and PCE's sources in `third_party/pce/` byte for byte).
+With the repository on a Windows drive, `scripts/build-core.sh` compiles in WSL's own
+disk (`~/.cache/pce_st_build/...`) and copies the result into `build/out/`: on one
+of the development machines `emcc` cannot link on `/mnt/c` (implementation/NOTES.md,
+finding 38). `PCE_ST_BUILD_DIR=<dir>` chooses another work directory.
 Building on a Windows drive takes 1.5 to 2 minutes.
 `scripts/serve.js` can also run with Windows' Node.
 
@@ -83,7 +87,8 @@ It takes 30 s to 2 min, depending on the machine (longer on a Windows drive
 under WSL). When it finishes it leaves in `build/out/`:
 
 - `pce_st_core.js` (module) and `pce_st_core.wasm` (~360 KB). They always go
-  together.
+  together. They are replaced only when the build succeeds: after a failed build
+  the previous core is still there.
 
 The ROM (EmuTOS 1.4, GPL) is already in `roms/emutos/`; there is nothing to
 download.
@@ -163,7 +168,10 @@ both choices are remembered.
   a few seconds after it stops writing. The library keeps one copy of each disk: there is
   **no history** of earlier versions (download one to keep it). Snapshots cannot be saved or
   restored while a hard disk is mounted. EmuTOS reads these disks by itself; an Atari TOS
-  needs a hard-disk driver installed on the disk.
+  needs a hard-disk driver installed on the disk. While remote sync is connected (floppy
+  library), **To server** uploads a disk to the `harddisks/` folder of the WebDAV folder
+  (asking before it replaces a file with the same name) and **From server** brings one back
+  as a new disk. Nothing is synchronized automatically.
 - **Status line** (bottom left of the screen): fps, speed relative to real time
   and video size. In monochrome at 1× it should read ~71 fps and ~1.00x.
 - **URL option**: `?crt=0` / `?crt=1` forces the CRT filter for that session.
@@ -174,10 +182,10 @@ both choices are remembered.
 
 ```bash
 node tests/core/core.test.js        # core in Node: 29 tests, ~1.5 min
-for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library; do node tests/library/$t.test.js || break; done   # library, ~10 s
+for t in library_archive library_package disk_library st_image snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # library, ~10 s
 node tests/automation/headless.test.js  # automation API: 19 tests, ~2 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
-node tests/browser/browser.test.js  # page in real Chrome: 49 tests, ~2 min
+node tests/browser/browser.test.js  # page in real Chrome: 50 tests, ~2 min
 ```
 
 - All but the library suite need `scripts/build-core.sh` to have been run first.
@@ -195,6 +203,7 @@ node tests/browser/browser.test.js  # page in real Chrome: 49 tests, ~2 min
 | Symptom | Cause and fix |
 |---|---|
 | `Missing build/out/pce_st_core.wasm` | The core has not been built: `scripts/build-core.sh`. |
+| `configure: error: C compiler cannot create executables`, with `llvm-objcopy: error: '....wasm': No such file or directory` in the log | The build ran on a Windows drive under WSL with `PCE_ST_BUILD_DIR=build` (or an older script). Build without it: the script then works on WSL's own disk (NOTES.md, finding 38). |
 | `cannot find emcc or .../emsdk_env.sh` | emsdk is not in `~/emsdk`: install it (step 2) or set `EMSDK_DIR`. |
 | `ERROR: ... is not a PCE source tree` | `PCE_SRC` points to a folder without PCE's `configure` and `src/arch/atarist/`. Unset it to use `third_party/pce/`. |
 | `configure` or `make` fail with `$'\r'` errors (Windows) | The checkout converted PCE's files to CRLF. `.gitattributes` prevents it; if the files were checked out before it existed, run `git rm -r --cached -q third_party/pce && git checkout -- third_party/pce`. |
@@ -223,6 +232,7 @@ web/
 automation/          Headless automation API and MCP server (see AUTOMATION.md)
 scripts/
   build-core.sh      Builds PCE (clean copy) + st_glue.c -> build/out/
+  build_dirs.sh      Where build-core.sh works (WSL's disk for a Windows drive)
   make-dist.sh       Builds the static site for deployment (see DEPLOY.md)
   serve.js           Static development server (no dependencies)
 tests/

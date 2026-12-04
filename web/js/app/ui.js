@@ -360,18 +360,19 @@
     btnSnapshots.addEventListener("click", function () { setSnapshotPanelVisible(snapshotPanel.hidden); });
     btnHardDisks.addEventListener("click", function () { setHardDiskPanelVisible(hardDiskPanel.hidden); });
 
-    // Hard disks (C:, D:): their own library and panel. The remembered disks are attached
-    // before the machine starts (see the start-up code at the end).
-    const hdLibrary = PCE_STHardDiskLibrary.create();
-    window.PCE_ST_HD_LIBRARY = hdLibrary;
-    const hdUi = PCE_STHardDiskUI.init({ app: app, library: hdLibrary, panel: hardDiskPanel });
-    window.PCE_ST_HD_UI = hdUi;
-
-    PCE_STRemoteSyncUI.init({
+    const remoteSync = PCE_STRemoteSyncUI.init({
       app: { getDiskLibrary: function () { return library; } },
       panel: diskLibraryPanel,
       buttons: [btnDiskLibrary, document.querySelector('[data-mobile-proxy="btnDiskLibrary"]')],
     });
+
+    // Hard disks (C:, D:): their own library and panel. The remembered disks are attached
+    // before the machine starts (see the start-up code at the end). They go to and come
+    // from the server through remote sync's connection.
+    const hdLibrary = PCE_STHardDiskLibrary.create();
+    window.PCE_ST_HD_LIBRARY = hdLibrary;
+    const hdUi = PCE_STHardDiskUI.init({ app: app, library: hdLibrary, panel: hardDiskPanel, remote: remoteSync || null });
+    window.PCE_ST_HD_UI = hdUi;
 
     PCE_STSnapshotUI.init({
       app: app,
