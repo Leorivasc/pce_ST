@@ -178,6 +178,12 @@ revisions, trash, packages) is independent of the machine.
   The title bar of the library panel has the LED/connect button and a settings button;
   the dialog asks for the WebDAV folder URL, user and an application password (kept in
   memory unless "remember" is ticked).
+- **Protection against a wiped library** (`REMOTE_LIBRARY_SAFETY.md`): nothing is exported
+  while the library loads or after a failed load; a browser with no data downloads instead
+  of publishing; the replaced `library.json` or `workspace.pcest` is kept as `.bak` and as a
+  daily copy; cleanup ignores an empty index; an entry leaves the index only with a deletion
+  record. During sync, two disks with the same content stay two entries when their name,
+  folder or history differ.
 - **Server requirements** (CORS is enforced by the browser): the server must answer
   preflight `OPTIONS` without authentication and send
   `Access-Control-Allow-Origin: <the page's origin>`, `Allow-Methods: GET, HEAD, PUT,

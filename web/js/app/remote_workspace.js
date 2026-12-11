@@ -15,6 +15,8 @@
 
   const IDENTITY_FILE = ".pce-st-remote.json";
   const WORKSPACE_FILE = "workspace.pcest";
+  // The package replaced by the last publish, and by the first publish of a day.
+  const BACKUP_FILE = "workspace.bak.pcest";
   const IDENTITY_FORMAT = "pce-st-remote";
   const PROTOCOL = 1;
   const MAX_ATTEMPTS = 5;
@@ -363,6 +365,23 @@
       if (typeof config.save === "function") config.save(Object.assign({}, state));
     }
 
+    // Copies the package about to be replaced. One with no floppies is never
+    // copied over a backup, and a failed backup aborts the publish.
+    function backupWorkspace() {
+      return client.getFile(WORKSPACE_FILE, "").then(function (current) {
+        if (current.status !== "ok") return null;
+        return library.inspectPackage(new Uint8Array(current.bytes).buffer).then(function (held) {
+          if (!held.entries.length) return null;
+          const daily = "workspace." + new Date().toISOString().slice(0, 10) + ".bak.pcest";
+          return client.putFile(BACKUP_FILE, current.bytes, null, { skipEtag: true }).then(function (result) {
+            if (result.status !== "ok") throw new RemoteError("backup", "Could not back up workspace.pcest.");
+            // A conflict here only means that today's copy already exists.
+            return client.putFile(daily, current.bytes, { ifNoneMatch: "*" }, { skipEtag: true });
+          });
+        });
+      });
+    }
+
     function exportLocal() {
       return Promise.resolve(library.flush ? library.flush() : null).then(function () {
         return library.exportWorkspacePackage({ fileName: WORKSPACE_FILE });
@@ -394,8 +413,11 @@
           return Promise.reject(new RemoteError("busy",
             "The remote workspace keeps changing; try again in a moment."));
         }
-        return exportLocal().then(function (local) {
-          return client.getFile(WORKSPACE_FILE, state.lastEtag).then(function (remote) {
+        return Promise.all([exportLocal(), library.isBlank()]).then(function (both) {
+          const local = both[0];
+          // A blank library downloads the remote and never publishes over it.
+          const blank = both[1];
+          return client.getFile(WORKSPACE_FILE, blank ? "" : state.lastEtag).then(function (remote) {
             if (remote.status === "missing") {
               if (!local.entries) {
                 report.empty = true;
@@ -403,7 +425,7 @@
               }
               return publish(local, { ifNoneMatch: "*" }, count);
             }
-            const remoteChanged = remote.status === "ok" && remote.etag !== state.lastEtag;
+            const remoteChanged = remote.status === "ok" && (blank || remote.etag !== state.lastEtag);
             if (!remoteChanged) {
               if (!isDirty(local)) return null;
               return publish(local, { ifMatch: state.lastEtag }, count);
@@ -416,7 +438,7 @@
               return exportLocal().then(function (after) {
                 // A clean local workspace that merged remote content is
                 // already identical to the remote: nothing to publish.
-                if (!isDirty(local)) {
+                if (blank || !isDirty(local)) {
                   state.lastEtag = remote.etag;
                   state.lastFingerprint = after.fingerprint;
                   persist();
@@ -432,14 +454,14 @@
       function mergeRemote(remote, local) {
         const previewBytes = new Uint8Array(remote.bytes);
         const commitBytes = new Uint8Array(remote.bytes);
-        return library.previewImport(previewBytes.buffer, {}).then(function (preview) {
+        return library.previewImport(previewBytes.buffer, { keepCopies: true }).then(function (preview) {
           const firstSync = !state.syncedAt && local.entries > 0;
           const veto = typeof opts.confirmMerge === "function" && firstSync
             ? Promise.resolve(opts.confirmMerge(preview))
             : Promise.resolve(true);
           return veto.then(function (accepted) {
             if (!accepted) return null;
-            return library.importPackage(commitBytes.buffer, {}).then(function (result) {
+            return library.importPackage(commitBytes.buffer, { keepCopies: true }).then(function (result) {
               report.pulled = true;
               report.summary = result.summary || preview.summary || {};
               report.conflicts = report.summary.conflicts | 0;
@@ -450,7 +472,9 @@
       }
 
       function publish(local, precondition, count) {
-        return client.putFile(WORKSPACE_FILE, local.bytes, precondition).then(function (result) {
+        return Promise.resolve(precondition.ifMatch ? backupWorkspace() : null).then(function () {
+          return client.putFile(WORKSPACE_FILE, local.bytes, precondition);
+        }).then(function (result) {
           if (result.status === "conflict") {
             // Another client published first: forget the stale ETag so the
             // next attempt downloads and merges the newer remote.

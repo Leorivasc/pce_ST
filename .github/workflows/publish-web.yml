@@ -59,7 +59,7 @@ jobs:
         run: |
           for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad \
                    remote_workspace remote_library remote_library_metadata remote_library_tombstones \
-                   remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do
+                   remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script; do
             node "tests/library/$t.test.js"
           done
 

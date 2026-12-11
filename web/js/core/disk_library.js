@@ -122,6 +122,10 @@
       const tombstones = new Map();
       let db = null;
       let ready = false;
+      let loading = null;
+      let loadFailed = false;
+      let restoring = Promise.resolve();
+      let restoreFailed = false;
       let mountsRestored = false;
       let libraryVersion = 1;
 
@@ -469,7 +473,21 @@
       }
 
       function init() {
-        if (ready) return Promise.resolve();
+        if (!loading) loading = load();
+        return loading;
+      }
+
+      // Exports and manifests must never describe a library that is still
+      // loading (or mounting its floppies again), or that could not be read:
+      // remote synchronization would publish it as an empty one.
+      function whenLoaded() {
+        return init().then(function () {
+          if (loadFailed) throw new Error("The disk library could not be loaded");
+          return restoring;
+        });
+      }
+
+      function load() {
         if (!self.indexedDB) {
           ready = true;
           emitChange();
@@ -480,6 +498,7 @@
           try {
             request = self.indexedDB.open(DB_NAME, DB_VERSION);
           } catch (err) {
+            loadFailed = true;
             ready = true;
             console.error("Disk library IndexedDB init failed:", err);
             emitChange();
@@ -507,6 +526,7 @@
             try {
               tx = db.transaction([STORE_NAME, TRASH_STORE_NAME, FOLDER_STORE_NAME], "readonly");
             } catch {
+              loadFailed = true;
               ready = true;
               emitChange();
               resolve();
@@ -551,6 +571,7 @@
               try {
                 metadataTx = db.transaction(META_STORE_NAME, "readonly");
               } catch {
+                loadFailed = true;
                 ready = true;
                 emitChange();
                 resolve();
@@ -564,6 +585,7 @@
                   if (record) tombstones.set(record.id, record);
                 });
               };
+              tombstoneRequest.onerror = function () { loadFailed = true; };
               const metadata = metadataTx.objectStore(META_STORE_NAME).get("libraryVersion");
               metadata.onsuccess = function () {
                 if (metadata.result && Number.isInteger(metadata.result.value)) {
@@ -575,6 +597,7 @@
                 persistFolder(folders.get(ROOT_FOLDER_ID)).catch(function () {});
               };
               metadata.onerror = function () {
+                loadFailed = true;
                 ready = true;
                 emitChange();
                 resolve();
@@ -596,6 +619,7 @@
               finishLibraryLoad();
             };
             function failLibraryLoad() {
+              loadFailed = true;
               ready = true;
               emitChange();
               resolve();
@@ -605,6 +629,7 @@
             getAllTrash.onerror = failLibraryLoad;
           };
           request.onerror = function () {
+            loadFailed = true;
             ready = true;
             console.error("Disk library IndexedDB init failed:", request.error);
             emitChange();
@@ -1212,6 +1237,7 @@
           const info = result || {};
           entry.slot = targetSlot;
           entry.imageIndex = info.imageIndex === undefined ? -1 : info.imageIndex | 0;
+          restoreFailed = false;
           return persistRecord(entry).then(function () {
             emitChange();
             return getFileInfo(entry.id);
@@ -1230,6 +1256,7 @@
         }).then(function () {
           entry.slot = -1;
           entry.imageIndex = -1;
+          restoreFailed = false;
           return persistRecord(entry);
         }).then(function () {
           emitChange();
@@ -1527,6 +1554,16 @@
       }
 
       function exportPackage(options) {
+        return whenLoaded().then(function () {
+          // A floppy that did not go back into its drive would be left out.
+          if (restoreFailed && options && options.workspaceOnly) {
+            throw new Error("The mounted floppies could not be restored");
+          }
+          return buildPackage(options);
+        });
+      }
+
+      function buildPackage(options) {
         const packageApi = getPackageApi();
         if (!packageApi) return Promise.reject(new Error("PCE_ST library package support is unavailable"));
         const config = options && typeof options === "object" ? options : {};
@@ -1673,14 +1710,25 @@
         });
       }
 
+      // No entries and no deletion records at all (not just empty drives): a new
+      // browser or cleared storage, so nothing here was deleted on purpose.
+      function isBlank() {
+        return whenLoaded().then(function () {
+          return !entries.size && !getTombstones().length;
+        });
+      }
+
       // Library manifest without bytes, mounts or trash, used by remote
       // synchronization to compare against the remote `library.json`.
       function getManifest() {
         const packageApi = getPackageApi();
         if (!packageApi) return Promise.reject(new Error("PCE_ST library package support is unavailable"));
-        let pending = Promise.resolve();
-        entries.forEach(function (entry) {
-          pending = pending.then(function () { return flushEntry(entry); });
+        const pending = whenLoaded().then(function () {
+          let flushing = Promise.resolve();
+          entries.forEach(function (entry) {
+            flushing = flushing.then(function () { return flushEntry(entry); });
+          });
+          return flushing;
         });
         return pending.then(function () {
           const records = [];
@@ -1986,10 +2034,13 @@
             });
           }
         });
-        return pending.then(function () {
+        const restored = pending.then(function () {
           mountsRestored = true;
           emitChange();
         });
+        // The caller reports a failure; exports wait either way.
+        restoring = restored.catch(function () { restoreFailed = true; });
+        return restored;
       }
 
       return {
@@ -2029,6 +2080,7 @@
         purgeTrashBefore: purgeTrashBefore,
         exportPackage: exportPackage,
         exportWorkspacePackage: exportWorkspacePackage,
+        isBlank: isBlank,
         getManifest: getManifest,
         getTombstones: getTombstones,
         applyTombstones: applyTombstones,

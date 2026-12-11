@@ -37,7 +37,7 @@ repository" below); `PCE_SRC` builds against another tree.
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
 node tests/core/core.test.js                       # 33 tests, ~1.5 min
-for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 19 files, ~10 s
+for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 20 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
 node tests/browser/browser.test.js                 # 56 tests in real Chrome, ~2 min
@@ -745,6 +745,25 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
 - **Test (browser):** "a library hidden with its button stays hidden when the screen is
   clicked" (a click that captures the mouse, and one on the empty area of the layout; the
   layout has no `aria-pressed`). It failed before the fix.
+
+## Finding 42: remote sync could wipe the remote library (2026-12-11)
+
+- **Cause:** `getManifest` and `exportPackage` did not wait for the library to load, and a
+  failed load looked like an empty library. A browser that had synced before could publish
+  an empty `library.json` (or `workspace.pcest`): during a slow load, after a failed load,
+  or after the library data was cleared while the sync settings stayed. "Delete unused
+  remote files" then removed every blob. A second fault: a sync dropped one of two disks
+  with the same content in different folders (or in A: and B:).
+- **Fix** (`REMOTE_LIBRARY_SAFETY.md`): five layers for the whole-library scope (wait for
+  the load, a blank browser only downloads, back up before replacing, cleanup ignores an
+  empty index, an entry leaves only with a deletion record). The mounted-disks scope has
+  the first three, and also refuses to publish while the floppies could not be mounted
+  again at startup. No new WebDAV methods or CORS headers.
+- **Tests:** `tests/library/remote_library_safety.test.js` (17). 15 of them failed before
+  the fix (one is a control; one was added later). Each layer was removed on purpose and
+  a test failed.
+- **Not verified:** the race in a real browser (reproduced with a simulated IndexedDB); a
+  real Nextcloud with the backup files.
 
 ## PCE inside the repository (2026-11-19)
 

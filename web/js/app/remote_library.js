@@ -6,6 +6,8 @@
    *
    * Remote layout (next to `.pce-st-remote.json`):
    *   library.json            the schema-v1 manifest, guarded by its ETag
+   *   library.bak.json        the manifest replaced by the last publish
+   *   library.<day>.bak.json  the manifest replaced by that day's first publish
    *   blobs/<sha256>.<type>   immutable content-addressed payloads
    *
    * Only blobs the other side lacks are transferred. Remote entries are merged
@@ -15,6 +17,7 @@
    * metadata merge are Phase 2b). Mounts are intentionally not synchronized. */
 
   const MANIFEST_FILE = "library.json";
+  const BACKUP_FILE = "library.bak.json";
   const BLOB_DIR = "blobs/";
   const BLOB_TYPES = ["st", "prg", "stx"];
   const MAX_ATTEMPTS = 5;
@@ -41,6 +44,11 @@
     return blobsOf({ library: [entry] });
   }
 
+  /* No entries and no deletion records: nothing was deleted on purpose. */
+  function isBlank(manifest) {
+    return !(manifest.library || []).length && !(manifest.tombstones || []).length;
+  }
+
   /* True when the local entry already holds everything the remote one has. */
   function sameContent(local, remote) {
     if (!local || local.sha256 !== remote.sha256) return false;
@@ -61,6 +69,22 @@
     const fingerprint = window.PCE_STRemoteWorkspace.fingerprint;
     const state = Object.assign(
       { repoId: "", lastEtag: "", lastFingerprint: "", syncedAt: 0, remoteBlobs: [] }, config.state);
+
+    function copyOf(entry) {
+      return { id: entry.id, name: entry.name, folderId: entry.folderId, shas: Array.from(blobsOfEntry(entry).keys()) };
+    }
+
+    /* Entries of `previous` that `next` drops with neither a deletion record nor
+     * a redundant copy to stand for them. */
+    function lostEntries(previous, next) {
+      const kept = new Set((next.library || []).map(function (entry) { return entry.id; }));
+      (next.tombstones || []).forEach(function (item) { kept.add(item.id); });
+      return (previous.library || []).filter(function (entry) {
+        return !kept.has(entry.id) && !(next.library || []).some(function (other) {
+          return other.sha256 === entry.sha256 && packageApi.isRedundantCopy(copyOf(other), copyOf(entry));
+        });
+      });
+    }
 
     function persist() {
       if (typeof config.save === "function") config.save(Object.assign({}, state));
@@ -284,7 +308,26 @@
         return archiveApi.write(entries);
       }).then(function (zip) {
         progress(opts, "import", 0, 1, "");
-        return library.importPackage(new Uint8Array(zip).buffer, {});
+        return library.importPackage(new Uint8Array(zip).buffer, { keepCopies: true });
+      });
+    }
+
+    /* Checks and copies the manifest about to be replaced by `next`. Resolves
+     * to the entries `next` would lose, in which case nothing is written. An
+     * empty manifest is never copied over a backup, and a failed backup aborts
+     * the publish. */
+    function backupManifest(next) {
+      return client.getFile(MANIFEST_FILE, "").then(function (current) {
+        if (current.status !== "ok") return [];
+        const manifest = JSON.parse(new TextDecoder().decode(current.bytes));
+        const lost = lostEntries(manifest, next);
+        if (lost.length || !(manifest.library || []).length) return lost;
+        const daily = "library." + new Date().toISOString().slice(0, 10) + ".bak.json";
+        return client.putFile(BACKUP_FILE, current.bytes, null, { skipEtag: true }).then(function (result) {
+          if (result.status !== "ok") throw remoteError("backup", "Could not back up library.json.");
+          // A conflict here only means that today's copy already exists.
+          return client.putFile(daily, current.bytes, { ifNoneMatch: "*" }, { skipEtag: true });
+        }).then(function () { return []; });
       });
     }
 
@@ -318,16 +361,19 @@
         });
       });
       return chain.then(function () {
+        return precondition.ifMatch ? backupManifest(manifest) : [];
+      }).then(function (lost) {
+        if (lost.length) return { status: "lost", lost: lost };
         const bytes = new TextEncoder().encode(JSON.stringify(manifest));
         return client.putFile(MANIFEST_FILE, bytes, precondition);
       }).then(function (result) {
-        if (result.status === "conflict") return false;
+        if (result.status !== "ok") return result;
         state.lastEtag = result.etag;
         state.lastFingerprint = fingerprint(manifest);
         state.remoteBlobs = Array.from(knownRemote);
         report.pushed = true;
         persist();
-        return true;
+        return result;
       });
     }
 
@@ -335,12 +381,17 @@
       const opts = syncOptions || {};
       const report = { pulled: false, pushed: false, conflicts: 0, deleted: 0, downloaded: 0, uploaded: 0, summary: null };
 
+      const missed = new Set(); // entries a previous attempt would have lost
+
       function attempt(count) {
         if (count > MAX_ATTEMPTS) {
           return Promise.reject(remoteError("busy", "The remote library keeps changing; try again in a moment."));
         }
         return localManifest().then(function (local) {
-          return client.getFile(MANIFEST_FILE, state.lastEtag).then(function (remote) {
+          // A blank library (new browser, cleared storage) always downloads and
+          // merges the remote instead of publishing over it.
+          const blank = isBlank(local);
+          return client.getFile(MANIFEST_FILE, blank ? "" : state.lastEtag).then(function (remote) {
             const known = new Set(state.remoteBlobs);
             if (remote.status === "missing") {
               if (!(local.library || []).length) {
@@ -349,7 +400,7 @@
               }
               return publishOrRetry(local, known, { ifNoneMatch: "*" }, count);
             }
-            const remoteChanged = remote.status === "ok" && remote.etag !== state.lastEtag;
+            const remoteChanged = remote.status === "ok" && (blank || remote.etag !== state.lastEtag);
             if (!remoteChanged) {
               if (!isDirty(local)) return null;
               return publishOrRetry(local, known, { ifMatch: state.lastEtag }, count);
@@ -389,10 +440,18 @@
       }
 
       function publishOrRetry(manifest, known, precondition, count) {
-        return publish(manifest, known, precondition, opts, report).then(function (ok) {
-          if (ok) return null;
-          // Another client published first: drop the stale ETag so the next
-          // attempt downloads and merges the newer manifest.
+        return publish(manifest, known, precondition, opts, report).then(function (result) {
+          if (result.status === "ok") return null;
+          const lost = result.lost || [];
+          const again = lost.filter(function (entry) { return missed.has(entry.id); });
+          if (again.length) {
+            throw remoteError("lost-entries", "Nothing was published: " +
+              again.map(function (entry) { return entry.name; }).join(", ") +
+              " would leave the remote library, but was not deleted here.");
+          }
+          lost.forEach(function (entry) { missed.add(entry.id); });
+          // Another client published first, or this library lacks entries: drop
+          // the ETag so the next attempt downloads and merges the manifest.
           state.lastEtag = "";
           state.remoteBlobs = Array.from(known);
           return attempt(count + 1);
@@ -425,6 +484,8 @@
         } catch (err) {
           throw remoteError("bad-manifest", "The remote library.json is not valid: " + (err && err.message ? err.message : err));
         }
+        // An emptied manifest without deletion records is damage, not intent.
+        if (isBlank(remoteManifest)) return report;
         const referenced = new Set(blobsOf(remoteManifest).keys());
         blobsOf(both[1]).forEach(function (blob, sha) { referenced.add(sha); });
         const gone = new Set();

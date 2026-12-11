@@ -348,6 +348,21 @@
     return String(folderId || "root") + "\n" + String(name || "").toUpperCase();
   }
 
+  /* True when `entry` adds nothing to `held`, so synchronization may keep only
+   * `held`: all of its content and history, in the same folder, under the same
+   * name. The automatic conflict copy of `held` also counts despite its "(n)"
+   * suffix. Both are {id, name, folderId, shas: [sha256]}. */
+  function isRedundantCopy(held, entry) {
+    const known = new Set(held.shas);
+    if (!entry.shas.every(function (sha) { return known.has(sha); })) return false;
+    if (String(held.folderId || "root") !== String(entry.folderId || "root")) return false;
+    const name = String(held.name).toUpperCase();
+    const other = String(entry.name).toUpperCase();
+    if (name === other) return true;
+    return String(entry.id).startsWith(held.id + "-import-") &&
+      name === other.replace(/\(\d+\)(?=\.[^.]*$)/, "");
+  }
+
   function planImport(localRecords, importedPackage, localFolders, options) {
     if (!importedPackage || !importedPackage.manifest || !Array.isArray(importedPackage.entries)) {
       fail("import package is incomplete");
@@ -372,6 +387,28 @@
       if (hash) localByHash.set(hash, Object.assign({}, record, { sha256: hash }));
       if (name) usedNames.add(importedNameKey(record.folderId, name));
     });
+    // With `keepCopies` (synchronization) equal content is only a duplicate when
+    // nothing else tells the two entries apart: a copy under another name or
+    // folder, or with its own history, is a library entry of its own.
+    const keepCopies = !!(options && options.keepCopies);
+    function hasTwin(item, folderId) {
+      const manifest = item.manifest;
+      const entry = {
+        id: manifest.id, name: manifest.name, folderId: folderId,
+        shas: [manifest.sha256].concat((item.revisions || []).map(function (revision) {
+          return revision.manifest.sha256;
+        })),
+      };
+      return Array.from(localById.values()).some(function (record) {
+        if (record.sha256 !== manifest.sha256) return false;
+        return isRedundantCopy({
+          id: record.id, name: record.name, folderId: record.folderId,
+          shas: [record.sha256].concat((record.revisions || []).map(function (revision) {
+            return sha256(revision.bytes);
+          })),
+        }, entry);
+      });
+    }
     const additions = [];
     const historyUpdates = [];
     const resolvedIds = new Map();
@@ -475,7 +512,7 @@
         }
         return;
       }
-      if (sameHash) {
+      if (sameHash && (!keepCopies || sameId || hasTwin(item, targetFolderId))) {
         resolvedIds.set(manifest.id, sameHash.id);
         summary.duplicates++;
         return;
@@ -713,6 +750,7 @@
         validateManifest: validateManifest,
         makeManifest: makeManifest,
         planImport: planImport,
+        isRedundantCopy: isRedundantCopy,
         exportPackage: exportPackage,
         importPackage: importPackage,
       };
