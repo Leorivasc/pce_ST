@@ -19,7 +19,15 @@ improvement. `README.md` has the full setup and troubleshooting.
 - **Compatibility fixes are generic.** Never patch for one application or game.
 - **Never push or merge** unless I ask.
 - Prefix for names, globals and storage keys is `PCE_ST` / `pce_st_`. No reference
-  to jsA8E/A8E may be introduced.
+  to jsA8E/A8E may be introduced in the files that ship and run (code, UI text,
+  comments, storage keys, paths). Developer documents (`CLAUDE.md`, `implementation/*.md`)
+  may name the sibling projects.
+- **Shell fixes go to all three projects.** The web shell (library, sync, proxy, worker,
+  renderer, automation) also lives in the sibling projects `../pce_MAC` and `../A8E`
+  (`jsA8E/`). When I give you a bug in the shell, find the same code in the other two
+  and say if it is affected. If it is, apply the fix there too, changed for that
+  project's names and with its own regression test, `NOTES.md` entry and test run.
+  Follow the rules of each project's own `CLAUDE.md`.
 
 ## Project commands
 
