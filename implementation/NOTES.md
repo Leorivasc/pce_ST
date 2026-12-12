@@ -36,7 +36,7 @@ repository" below); `PCE_SRC` builds against another tree.
 
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
-node tests/core/core.test.js                       # 33 tests, ~1.5 min
+node tests/core/core.test.js                       # 38 tests, ~1.5 min
 for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 20 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
@@ -765,6 +765,46 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
 - **Not verified:** the race in a real browser (reproduced with a simulated IndexedDB); a
   real Nextcloud with the backup files.
 
+## Finding 43: Shadow of the Beast intro was corrupt: Timer B drift and mixed resolutions (2026-12-11)
+
+- **Report (user):** the intro of disk 2 showed the picture twice, with a brown band that
+  moved up, and the scroll text never appeared. Same result with EmuTOS, TOS 1.04 and
+  TOS 1.02 UK. It works in Hatari. The user suspected the sweep or the number of lines.
+- **How it was found:** a Node script boots disk 1, presses space and fire, swaps in disk 2
+  and logs every write to the video registers with the line and the clock. The program
+  writes the shift mode (`$FF8260`) from Timer B, which fires every 50 lines. The line of
+  the writes went down by one every frame.
+- **Cause 1 (the user's guess was right): the frame had one line too many.**
+  `st_video_clock` kept the blank signal off on line 200 and ended the frame on line
+  `vb2 + 1`. So a frame had 314 lines, not 313 (50 Hz) or 264, not 263 (60 Hz), and Timer B
+  (it counts the end of each displayed line) got 201 events in a frame, not 200. A program
+  that sets Timer B once and does not set it again each frame (here: count 50, four times a
+  frame) drifts by one line per frame. Real frame: 313 / 263 lines, 200 displayed lines.
+- **Cause 2: no support for a change of resolution inside a frame.** After the drift was
+  fixed, the lower 50 lines were black. The program shows the picture in low resolution
+  (320) and, from line 150, the scroll text in medium resolution (640). PCE drew medium
+  lines (640 pixels) in a buffer of 320 pixels per row, so the rows were shifted.
+- **Fix** (`third_party/pce/src/arch/atarist/video.c`, `video.h`): (1) the blank signal
+  starts on line `vb1` and the frame ends on line `vb2`. (2) The frame has one width. When
+  a medium line comes after low lines, the rows already drawn are widened in place (each
+  pixel twice) and the frame is 640 wide. Low lines in a 640 frame are drawn with doubled
+  pixels. The next frame starts 640 wide if the last one had a medium line. A frame with no
+  medium line is 320 wide again. The shell already accepts a change of size at any time
+  (`WEB.md`).
+- **Tests (core):** `timer B counts one event for each displayed line` (color 200, mono
+  400), `a frame lasts exactly 313 lines of 512 cycles at 50 Hz (263 of 508 at 60 Hz)`, `a
+  frame that goes from low to medium resolution is 640 wide and the lines drawn before are
+  doubled`, `after a mixed frame the screen goes back to 320 wide ...`. All five failed
+  before the fix (201 events, 401 events, 264 lines, width 320, width 320).
+- **Checked by hand:** the intro of disk 2 with TOS 1.04, TOS 1.02 UK and EmuTOS: the picture
+  and the scroll text are right.
+- **Checked by the user (2026-12-11):** the page in Firefox with the game: it works and the
+  game is playable.
+- **Not verified:** other programs that change the resolution inside a frame, a mid-line
+  change of the shift mode (PCE draws a whole line when the line starts, so tricks inside
+  one line are still not shown).
+  The mono monitor still does not draw medium or low lines.
+
 ## PCE inside the repository (2026-11-19)
 
 - **Decision (user):** PCE's source is vendored with `git subtree` in
@@ -790,7 +830,7 @@ change can live there without tricks.
 
 | Date | Files | What and why | Test |
 |---|---|---|---|
-| (none yet) | | | |
+| 2026-12-11 | `src/arch/atarist/video.c`, `video.h` | Frame of `vb2` lines (not `vb2 + 1`) and blank from line `vb1`, so Timer B gets 200 events per frame; one frame width, widened when a line is medium resolution (finding 43) | core: Timer B events, frame length, mixed-resolution frame |
 
 ## GitHub Pages (2026-11-19)
 

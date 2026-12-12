@@ -196,7 +196,7 @@ both choices are remembered.
 ## Tests
 
 ```bash
-node tests/core/core.test.js        # core in Node: 33 tests, ~1.5 min
+node tests/core/core.test.js        # core in Node: 38 tests, ~1.5 min
 for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # library, ~10 s
 node tests/automation/headless.test.js  # automation API: 19 tests, ~2 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
