@@ -667,6 +667,125 @@ test("PCE messages work (emu.pause is accepted, an unknown message is not)", asy
   assert.notStrictEqual(core.msg("no.such.message", "1"), 0);
 });
 
+// ---- video timing: lines per frame and Timer B events ----
+
+const MFP_TBCR = 0xfffa1b;
+const MFP_TBDR = 0xfffa21;
+const SYNC_MODE = 0xff820a;
+
+// Counts the Timer B events (end of a displayed line) in one whole frame. Timer B runs in
+// event count mode; EmuTOS does not use it. The counter starts at 255 and counts down.
+function timerBEventsInOneFrame(core) {
+  core.poke8(MFP_TBCR, 0);
+  core.poke8(MFP_TBDR, 255);
+  core.stepFrame(); // a frame boundary: the next frame starts at line 0
+  core.poke8(MFP_TBDR, 255);
+  core.poke8(MFP_TBCR, 8);
+  core.stepFrame();
+  core.poke8(MFP_TBCR, 0);
+  return 255 - core.peek8(MFP_TBDR);
+}
+
+test("timer B counts one event for each displayed line: 200 in color", async function () {
+  const cfg = require("./harness.js").DEFAULT_CFG.replace("mono = 1", "mono = 0");
+  const core = await createCore({ cfg: cfg });
+  core.stepFrames(400);
+  assert.strictEqual(timerBEventsInOneFrame(core), 200);
+});
+
+test("timer B counts one event for each displayed line: 400 in mono", async function () {
+  const core = await createCore();
+  core.stepFrames(400);
+  // 400 events do not fit in the 8-bit counter. Reload value 100: after 400 events, that is
+  // four whole periods, the counter is back at 100 (an extra event would leave 99).
+  core.poke8(MFP_TBCR, 0);
+  core.poke8(MFP_TBDR, 100);
+  core.stepFrame(); // a frame boundary
+  core.poke8(MFP_TBDR, 100);
+  core.poke8(MFP_TBCR, 8);
+  core.stepFrame();
+  core.poke8(MFP_TBCR, 0);
+  assert.strictEqual(core.peek8(MFP_TBDR), 100);
+});
+
+test("a frame lasts exactly 313 lines of 512 cycles at 50 Hz (263 of 508 at 60 Hz)", async function () {
+  const cfg = require("./harness.js").DEFAULT_CFG.replace("mono = 1", "mono = 0");
+  const core = await createCore({ cfg: cfg });
+  core.stepFrames(400);
+  const pal = (core.peek8(SYNC_MODE) & 2) !== 0;
+  core.stepFrame();
+  const c0 = core.clock();
+  core.stepFrames(20);
+  // A step ends at the end of an instruction, so the total may be off by a few cycles; a
+  // frame with one line too many would be 508 or 512 cycles off for each frame.
+  const expected = 20 * (pal ? 313 * 512 : 263 * 508);
+  assert.ok(Math.abs((core.clock() - c0) - expected) <= 32, "cycles in 20 frames: " + (core.clock() - c0) + ", expected " + expected);
+});
+
+const SHIFT_MODE = 0xff8260;
+
+// Steps to the middle of the next frame (about line 100) and returns. A frame ends when the
+// vertical blank starts, at line 200; a frame has 313 lines of 512 cycles at 50 Hz (sync mode
+// bit 1 set) and 263 lines of 508 cycles at 60 Hz.
+function stepToLine100(core) {
+  const pal = (core.peek8(0xff820a) & 2) !== 0;
+  core.stepFrame();
+  core.stepCycles(((pal ? 313 : 263) - 200 + 100) * (pal ? 512 : 508));
+}
+
+test("a frame that goes from low to medium resolution is 640 wide and the lines drawn before are doubled", async function () {
+  const cfg = require("./harness.js").DEFAULT_CFG.replace("mono = 1", "mono = 0");
+  const core = await createCore({ cfg: cfg });
+  core.stepFrames(2500); // the desktop is drawn
+  core.stepFrame();
+  const plain = core.video();
+  assert.strictEqual(plain.width, 320);
+  assert.strictEqual(plain.height, 200);
+
+  stepToLine100(core);
+  core.poke8(SHIFT_MODE, 1); // medium resolution from here down
+  core.stepFrame();
+  const mixed = core.video();
+  core.poke8(SHIFT_MODE, 0);
+
+  assert.strictEqual(mixed.width, 640);
+  assert.strictEqual(mixed.height, 200);
+  // The desktop does not change between the two frames: rows 0-59 of the mixed frame are the
+  // plain rows with each pixel twice.
+  let wrong = 0;
+  let colored = 0;
+  for (let y = 0; y < 60; y++) {
+    for (let x = 0; x < 320; x++) {
+      const ref = plain.rgb.subarray((y * 320 + x) * 3, (y * 320 + x) * 3 + 3);
+      for (let k = 0; k < 2; k++) {
+        const got = mixed.rgb.subarray((y * 640 + x * 2 + k) * 3, (y * 640 + x * 2 + k) * 3 + 3);
+        if (!ref.equals(got)) wrong++;
+      }
+      if (ref[0] !== 255 || ref[1] !== 255 || ref[2] !== 255) colored++;
+    }
+  }
+  assert.strictEqual(wrong, 0, "pixels of the top rows that differ from the doubled plain frame");
+  assert.ok(colored > 100, "the rows compared are not blank: " + colored + " pixels that are not white");
+});
+
+test("after a mixed frame the screen goes back to 320 wide when no line is medium resolution", async function () {
+  const cfg = require("./harness.js").DEFAULT_CFG.replace("mono = 1", "mono = 0");
+  const core = await createCore({ cfg: cfg });
+  core.stepFrames(400);
+  stepToLine100(core);
+  core.poke8(SHIFT_MODE, 1);
+  core.stepFrame();
+  core.poke8(SHIFT_MODE, 0);
+  assert.strictEqual(core.video().width, 640);
+  // The frame that starts right after a mixed one is still 640 wide (low resolution lines are
+  // doubled), and the one after it is 320.
+  core.stepFrame();
+  assert.strictEqual(core.video().width, 640);
+  core.stepFrame();
+  assert.strictEqual(core.video().width, 320);
+  assert.strictEqual(core.video().height, 200);
+});
+
 (async function main() {
   const only = process.argv.find(function (a) { return a.indexOf("--only=") === 0; });
   const filter = only ? only.slice(7) : null;

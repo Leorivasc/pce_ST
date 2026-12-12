@@ -424,6 +424,44 @@ void st_video_set_uint32 (st_video_t *vid, unsigned long addr, unsigned long val
 	}
 }
 
+/*
+ * Programs may change the shift mode between lines (a low resolution picture
+ * with a medium resolution text below it). The output buffer has one width
+ * for the whole frame: 640 pixels as soon as a frame has a medium resolution
+ * line, and then low resolution lines are drawn with doubled pixels. When the
+ * first medium line comes after low resolution lines, the lines already drawn
+ * are widened in place.
+ */
+static
+void st_video_widen (st_video_t *vid)
+{
+	unsigned      row, rows, x;
+	unsigned char *src, *dst;
+
+	if ((vid->w >= 640) || (vid->mode > 1)) {
+		return;
+	}
+
+	rows = (unsigned) ((vid->dst - vid->rgb) / (3 * 320));
+
+	for (row = rows; row > 0; row--) {
+		src = vid->rgb + 3UL * 320 * (row - 1);
+		dst = vid->rgb + 3UL * 640 * (row - 1);
+
+		for (x = 320; x > 0; x--) {
+			dst[6 * (x - 1) + 0] = src[3 * (x - 1) + 0];
+			dst[6 * (x - 1) + 1] = src[3 * (x - 1) + 1];
+			dst[6 * (x - 1) + 2] = src[3 * (x - 1) + 2];
+			dst[6 * (x - 1) + 3] = src[3 * (x - 1) + 0];
+			dst[6 * (x - 1) + 4] = src[3 * (x - 1) + 1];
+			dst[6 * (x - 1) + 5] = src[3 * (x - 1) + 2];
+		}
+	}
+
+	vid->w = 640;
+	vid->dst = vid->rgb + 3UL * 640 * rows;
+}
+
 static
 void st_video_update_line_0 (st_video_t *vid)
 {
@@ -463,6 +501,14 @@ void st_video_update_line_0 (st_video_t *vid)
 			dst[2] = col[2];
 
 			dst += 3;
+
+			if (vid->w >= 640) {
+				dst[0] = col[0];
+				dst[1] = col[1];
+				dst[2] = col[2];
+
+				dst += 3;
+			}
 		}
 
 		src += 8;
@@ -484,6 +530,9 @@ void st_video_update_line_1 (st_video_t *vid)
 	if (vid->src == NULL) {
 		return;
 	}
+
+	vid->wide = 1;
+	st_video_widen (vid);
 
 	src = vid->src;
 	dst = vid->dst;
@@ -663,7 +712,11 @@ void st_video_clock (st_video_t *vid, unsigned cnt)
 	vid->clk -= vid->hb2;
 	vid->line += 1;
 
-	if (vid->line <= vid->vb1) {
+	/* Lines 0 .. vb1 - 1 are displayed; vertical blank starts at line vb1 and
+	 * the frame has vb2 lines in total. Timer B counts the end of each
+	 * displayed line, so an extra display line or an extra frame line would
+	 * make it drift. */
+	if (vid->line < vid->vb1) {
 		if (vid->vb_val) {
 			st_video_set_vb (vid, 0);
 		}
@@ -671,7 +724,7 @@ void st_video_clock (st_video_t *vid, unsigned cnt)
 		return;
 	}
 
-	if (vid->line <= vid->vb2) {
+	if (vid->line < vid->vb2) {
 		if (vid->vb_val == 0) {
 			st_video_set_vb (vid, 1);
 
@@ -697,7 +750,7 @@ void st_video_clock (st_video_t *vid, unsigned cnt)
 	st_video_set_vb (vid, 0);
 
 	if (vid->mode == 0) {
-		vid->w = 320;
+		vid->w = vid->wide ? 640 : 320;
 		vid->h = 200;
 	}
 	else if (vid->mode == 1) {
@@ -713,6 +766,7 @@ void st_video_clock (st_video_t *vid, unsigned cnt)
 		vid->h = 400;
 	}
 
+	vid->wide = 0;
 	vid->line = 0;
 	vid->src = mem_get_ptr (vid->mem, vid->addr, 32768);
 	vid->dst = vid->rgb;

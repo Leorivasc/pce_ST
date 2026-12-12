@@ -46,6 +46,7 @@ typedef struct {
 
 	unsigned            w;
 	unsigned            h;
+	unsigned char       wide;
 
 	const unsigned char *src;
 	unsigned char       *rgb;
