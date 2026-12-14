@@ -872,6 +872,11 @@ change can live there without tricks.
   WebGL2...") get `2d` instead of `webgl2` from Chrome 159 on that Linux machine, and fail the same
   way without the overlay. **Not verified** there: the CRT filter.
 
+**MCP server: answers lost at the end of the input (2026-12-14).** When a client wrote its
+calls and closed the input, the server stopped before the calls that waited (`system.boot`,
+snapshots) had an answer. It now waits for its queue first. Test: the last part of
+`tests/automation/mcp.test.js`.
+
 ## Next step (phase 2, after step 3)
 
 Done since step 3: snapshot UI, physical gamepad, headless automation + MCP server

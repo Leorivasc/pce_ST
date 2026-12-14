@@ -166,7 +166,7 @@ async function createMcpSession(options) {
     }
   }
 
-  return { tools: TOOLS, handlePayload: handlePayload, api: api, dispose: function () { auto.dispose(); } };
+  return { tools: TOOLS, handlePayload: handlePayload, drain: function () { return queue; }, api: api, dispose: function () { auto.dispose(); } };
 }
 
 function parseArgs(argv) {
@@ -194,7 +194,13 @@ async function main() {
       if (response !== null && response !== undefined && !(Array.isArray(response) && !response.length)) process.stdout.write(JSON.stringify(response) + "\n");
     });
   });
-  rl.on("close", function () { session.dispose(); process.exit(0); });
+  // The end of the input: answer what was asked, then stop.
+  rl.on("close", async function () {
+    await session.drain();
+    await new Promise(function (r) { setImmediate(r); }); // the last answer goes out
+    session.dispose();
+    process.stdout.write("", function () { process.exit(0); });
+  });
 }
 
 if (require.main === module) {

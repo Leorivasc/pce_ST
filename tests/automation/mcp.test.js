@@ -112,5 +112,19 @@ function client(args) {
     await c.close();
     fs.rmSync(work, { recursive: true, force: true });
   }
+  // The end of the input: the calls that wait are answered before the server stops.
+  {
+    const child = spawn(process.execPath, [SERVER, "--cwd", os.tmpdir()], { stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", function (chunk) { out += chunk; });
+    const done = new Promise(function (r) { child.on("close", r); });
+    child.stdin.end([
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "call_automation", arguments: { domain: "system", action: "boot", args: {} } } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "call_automation", arguments: { domain: "artifacts", action: "captureScreenshot", args: {} } } },
+    ].map(function (m) { return JSON.stringify(m) + "\n"; }).join(""));
+    await done;
+    assert.deepEqual(out.trim().split("\n").map(function (line) { return JSON.parse(line).id; }), [1, 2, 3]);
+  }
   console.log("mcp.test.js passed");
 })().catch(function (err) { console.error(err); process.exit(1); });
