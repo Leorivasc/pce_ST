@@ -846,7 +846,7 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
   low row can be below the screen, so the panel is never placed below the canvas. Tests
   first, over 8 window sizes from 1100 x 700 to 2560 x 1440 (`deck_logic.test.js`).
   Same fix in pce_MAC and A8E.
-- **PENDING (next task, agreed with the user on 2026-12-18), layout found by the same
+- **DONE in finding 45 (was PENDING, agreed with the user on 2026-12-18), layout found by the same
   check:** in short windows and in
   EMULATION the default rectangles break other rules: in EMULATION the low-row panels
   (keyboard, joystick, library, hard disks) are below the canvas at 1366 x 768,
@@ -867,6 +867,34 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
   p5.js (LGPL-2.1) and Neon Deck (no license file) is open (`NEON_DECK.md`).
 - **Not ported:** the hard-disk server copies, building a floppy from loose files or a
   folder, adding files to a library floppy.
+
+## Finding 45: the deck layout in short and narrow windows (2026-12-18, branch `neon_deck`)
+
+- **Request (user):** the PENDING item of finding 44, in the four projects together.
+- **Problem:** at the old minimum canvas (1100 x 700) there is not enough room for every
+  panel at its minimum size: the side column needs 850 px in EMULATION (MACHINE 200,
+  MEDIA 250, TELEMETRY 340), the STORAGE low row needs 620 px (library 320, hard disks
+  290). Also `deck.html` had `overflow: hidden`, so the parts of the canvas outside the
+  window could not be reached (the browser tests use a 1000 px wide window).
+- **Decision (user):** the canvas grows, and the page scrolls in a smaller window. No
+  overlap, and every panel keeps its minimum size.
+- **Fix:** `deck_logic.MIN_CANVAS` (1140 x 850) is the minimum canvas of Neon Deck
+  (`minCanvasWidth/Height`). `defaultPanels` has one rule for each column: the side
+  column stacks MACHINE, MEDIA and the panel under it (MEDIA gets shorter, to 250 px,
+  for TELEMETRY's 340 px); the low row is at least 220 px high and stays inside the
+  canvas (in EMULATION it opens over the bottom of the screen); SNAPSHOTS is always under
+  PANELS. The screen follows the window height, not the canvas, so it stays in view.
+  `deck.html` has no `overflow` rule now, and the canvas margins are 44 px (the value
+  the layout uses), so a vertical scroll bar does not cause a horizontal one.
+- **Tests first:** `deck_logic.test.js`: every panel (also the hidden ones) inside the
+  canvas at its minimum size, and no overlap between the visible panels, in 10 window
+  sizes from 300 x 200 to 2560 x 1440; the side column; SNAPSHOTS; EMULATION; the
+  minimum canvas. 7 failed before the fix. `deck.test.js`: "a window smaller than the
+  canvas scrolls to every panel; a large window has no scroll bars"; it failed before
+  the fix. Results: 35 and 23 passed (Chrome in WSL).
+- **Same fix** in A8E (`jsA8E/js/deck/deck_layout.js`, new), pce_MAC and v86_PC.
+- **Not changed:** a layout saved by Neon Deck before this fix keeps its old rectangles;
+  choose a preset again to get the new ones.
 
 ## PCE inside the repository (2026-11-19)
 

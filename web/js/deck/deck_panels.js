@@ -1621,10 +1621,10 @@
   deck().configure({
     title: "pce_ST NEON DECK",
     subtitleX: 200,
-    minCanvasWidth: 1100,
-    minCanvasHeight: 700,
-    canvasMarginX: 24,
-    canvasMarginY: 24,
+    minCanvasWidth: Logic.MIN_CANVAS.w,
+    minCanvasHeight: Logic.MIN_CANVAS.h,
+    canvasMarginX: 44,
+    canvasMarginY: 44,
     panels: defaultPanels(storedPreset()),
     createPanelWidgets: createPanels,
     // The emulator draws its own canvas, so the deck does not need 60 fps. 30 fps halves

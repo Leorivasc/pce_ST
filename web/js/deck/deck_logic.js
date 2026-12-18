@@ -55,14 +55,25 @@
     return Object.prototype.hasOwnProperty.call(LAYOUT_PRESETS, name);
   }
 
+  // The smallest canvas of the deck page. It holds every panel of every preset at its
+  // minimum size: in height the side column of EMULATION (MACHINE 200, MEDIA 250 and
+  // TELEMETRY 340 px), in width the low row of STORAGE (library 320 and hard disks 290 px).
+  // In a smaller window the page scrolls.
+  const MIN_CANVAS = { w: 1140, h: 850 };
+
   // Every panel of the deck with its rectangle for the preset, computed from the size of
   // the browser window. visible tells if the preset shows it.
-  const SNAPSHOTS_MIN_H = 160;
-
+  //
+  // Three columns: the left one (Neon Deck tools, PANELS, SNAPSHOTS), the middle one (the
+  // screen and the low row under it) and the side one (MACHINE, MEDIA and one panel under
+  // them). The panels of a column never overlap and never go below the canvas.
   function defaultPanels(preset, viewW, viewH) {
     const name = isPreset(preset) ? preset : "work";
-    const cw = Math.max(1100, viewW - 44);
-    const ch = Math.max(700, viewH - 44);
+    const cw = Math.max(MIN_CANVAS.w, viewW - 44);
+    const ch = Math.max(MIN_CANVAS.h, viewH - 44);
+    // The screen follows the window (at least 700 px), not the canvas: in a short window
+    // it stays in view and the page scrolls to the panels under it.
+    const windowH = Math.max(700, viewH - 44);
     const gap = 10;
     const left = 160;
     const sideW = 330;
@@ -70,36 +81,34 @@
     const screenW = sideX - gap - left;
     // The screen panel has a 24 px title bar and an 18 px footer around the display.
     const fitH = Math.round((screenW - 12) / SCREEN_ASPECT + 42);
-    const screenH = Math.min(fitH, name === "emulation" ? ch - 40 : Math.round(ch * 0.62));
-    const lowY = 28 + screenH + gap;
-    const lowH = Math.max(170, ch - lowY - 12);
+    const screenH = Math.min(fitH, name === "emulation" ? windowH - 40 : Math.round(windowH * 0.62));
+    // The low row, at least as high as its tallest minimum (the hard disks). In EMULATION
+    // the screen takes the whole height: the low-row panels (hidden there, opened from
+    // PANELS) go up over the bottom of the screen to stay inside the canvas.
+    const lowH = Math.max(220, ch - (28 + screenH + gap) - 12);
+    const lowY = Math.min(28 + screenH + gap, ch - 12 - lowH);
+    // The side column: MACHINE, MEDIA, then the panel under them (DATA FEED, TELEMETRY,
+    // REMOTE SYNC, JOYSTICK) to the bottom of the canvas. MEDIA ends with the screen when
+    // it can, at most 260 px, and gets shorter (to its 250 px) to leave TELEMETRY its
+    // 340 px. Outside EMULATION the other panels under MEDIA start with the low row.
     const machineH = 200;
-    // MEDIA stays short enough to leave TELEMETRY its 340 px below it in a 900 px window.
-    const mediaH = Math.max(250, Math.min(screenH - machineH - gap, 260));
+    const mediaY = 28 + machineH + gap;
+    const mediaH = Math.max(250, Math.min(screenH - machineH - gap, 260, ch - 12 - 340 - gap - mediaY));
+    const underMediaY = mediaY + mediaH + gap;
+    const telemetryH = ch - 12 - underMediaY;
+    const sideLowY = name === "emulation" ? underMediaY : Math.max(lowY, underMediaY);
+    const sideLowH = ch - 12 - sideLowY;
     // The left column: the Neon Deck tools (they end at y = 288), PANELS, SNAPSHOTS.
     const panelsY = 298;
     const panelsH = 300;
     const snapY = panelsY + panelsH + gap;
+    const snapH = Math.min(220, ch - snapY - 12);
     // STORAGE: the hard disks on the right of the low row, the library on the left.
     const rightW = Math.max(290, Math.round(screenW * 0.4));
     const leftW = screenW - rightW - gap;
     const rightX = left + leftW + gap;
-    const sideLowY = name === "emulation" ? 28 + machineH + gap + mediaH + gap : lowY;
-    const sideLowH = Math.max(120, ch - sideLowY - 12);
-    // TELEMETRY needs 340 px: it moves up when the side column has less room below.
-    const telemetryH = Math.max(340, sideLowH);
-    const telemetryY = Math.min(sideLowY, ch - 12 - telemetryH);
-    // SNAPSHOTS goes under PANELS when the left column has room for it. In a short window
-    // it goes to the right end of the low row (in WORK, beside a narrower library), and
-    // never below the canvas (in EMULATION the low row can be below the screen).
-    const snapW = 132;
-    const leftColumnFits = snapY + SNAPSHOTS_MIN_H + 12 <= ch;
-    const snapH = leftColumnFits ? Math.min(220, ch - snapY - 12) : Math.max(SNAPSHOTS_MIN_H, Math.min(220, lowH));
-    const snap = leftColumnFits
-      ? { x: 18, y: snapY }
-      : { x: left + screenW - snapW, y: Math.min(lowY, ch - 12 - snapH) };
     // WORK gives the low row to the library; STORAGE shares it with the hard disks.
-    const libraryW = name === "storage" ? leftW : leftColumnFits ? screenW : screenW - snapW - gap;
+    const libraryW = name === "storage" ? leftW : screenW;
     const panels = [
       { key: "screen", x: left, y: 28, w: screenW, h: screenH, label: "ATARI ST", accent: "line", minSize: { w: 520, h: 240 } },
       { key: "machine", x: sideX, y: 28, w: sideW, h: machineH, label: "MACHINE", accent: "amber", minSize: { w: 260, h: 190 } },
@@ -107,14 +116,14 @@
       { key: "media", x: sideX, y: 28 + machineH + gap, w: sideW, h: mediaH, label: "MEDIA", accent: "pink", minSize: { w: 260, h: 250 } },
       { key: "keyboard", x: left, y: lowY, w: screenW, h: lowH, label: "KEYBOARD", accent: "line", minSize: { w: 480, h: 150 } },
       // The joystick goes in the side column, beside the keyboard (where the DATA FEED is).
-      { key: "joystick", x: sideX, y: lowY, w: sideW, h: Math.max(180, lowH), label: "JOYSTICK (PORT 1)", accent: "pink", minSize: { w: 180, h: 160 } },
+      { key: "joystick", x: sideX, y: sideLowY, w: sideW, h: sideLowH, label: "JOYSTICK (PORT 1)", accent: "pink", minSize: { w: 180, h: 160 } },
       { key: "library", x: left, y: lowY, w: libraryW, h: lowH, label: "FLOPPY LIBRARY", accent: "amber", minSize: { w: 320, h: 200 } },
       { key: "harddisks", x: rightX, y: lowY, w: rightW, h: lowH, label: "HARD DISKS (ACSI)", accent: "pink", minSize: { w: 280, h: 220 } },
-      { key: "snapshots", x: snap.x, y: snap.y, w: snapW, h: snapH, label: "SNAPSHOTS", accent: "amber", minSize: { w: 120, h: SNAPSHOTS_MIN_H } },
+      { key: "snapshots", x: 18, y: snapY, w: 132, h: snapH, label: "SNAPSHOTS", accent: "amber", minSize: { w: 120, h: 160 } },
       { key: "feed", x: sideX, y: sideLowY, w: sideW, h: sideLowH, label: "DATA FEED", accent: "line", minSize: { w: 220, h: 120 } },
       // EMULATION shows TELEMETRY in place of the DATA FEED.
-      { key: "telemetry", x: sideX, y: telemetryY, w: sideW, h: telemetryH, label: "TELEMETRY", accent: "line", minSize: { w: 300, h: 340 } },
-      { key: "remote", x: sideX, y: sideLowY, w: sideW, h: Math.max(240, sideLowH), label: "REMOTE SYNC (WEBDAV)", accent: "pink", minSize: { w: 320, h: 230 } },
+      { key: "telemetry", x: sideX, y: underMediaY, w: sideW, h: telemetryH, label: "TELEMETRY", accent: "line", minSize: { w: 300, h: 340 } },
+      { key: "remote", x: sideX, y: sideLowY, w: sideW, h: sideLowH, label: "REMOTE SYNC (WEBDAV)", accent: "pink", minSize: { w: 320, h: 230 } },
     ];
     const visible = new Set(LAYOUT_PRESETS[name]);
     for (const panel of panels) panel.visible = visible.has(panel.key);
@@ -277,6 +286,7 @@
     fitAspect: fitAspect,
     SCREEN_ASPECT: SCREEN_ASPECT,
     LAYOUT_PRESETS: LAYOUT_PRESETS,
+    MIN_CANVAS: MIN_CANVAS,
     PRESET_NAMES: PRESET_NAMES,
     isPreset: isPreset,
     defaultPanels: defaultPanels,

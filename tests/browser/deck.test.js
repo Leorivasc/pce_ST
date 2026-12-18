@@ -385,6 +385,42 @@ test("presets: STORAGE shows the hard disks and remote sync; the choice is remem
   await page.close();
 });
 
+test("a window smaller than the canvas scrolls to every panel; a large window has no scroll bars", async function () {
+  const page = await openDeck();
+  const sizes = function () {
+    return page.evaluate(`(function () {
+      var e = document.scrollingElement, c = document.querySelector('#cnv canvas.p5Canvas');
+      return { scrollW: e.scrollWidth, scrollH: e.scrollHeight, clientW: e.clientWidth, clientH: e.clientHeight,
+        canvasW: c.width / (window.devicePixelRatio || 1), canvasH: c.height / (window.devicePixelRatio || 1) };
+    })()`);
+  };
+  try {
+    await page.setViewport(1000, 700);
+    await page.waitFor("document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect().height >= PCE_STDeckLogic.MIN_CANVAS.h", 3000, "minimum canvas");
+    await page.evaluate("PCE_STDeckPanels.applyLayoutPreset('emulation'); true");
+    let s = await sizes();
+    assert.ok(s.scrollW >= s.canvasW && s.scrollH >= s.canvasH, "the page can scroll over the whole canvas: " + JSON.stringify(s));
+    // Scroll to the bottom right: TELEMETRY, the last panel of the side column, is in view;
+    // the screen stays on its panel.
+    await page.evaluate("window.scrollTo(1e6, 1e6); true");
+    const view = await page.evaluate(`(function () {
+      var c = document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect();
+      var t = DeckAppMainLoop.layoutManager.getPanel('telemetry'), s = PCE_STDeckPanels.screen.rect;
+      var h = document.getElementById('deckScreenHost').getBoundingClientRect();
+      return { right: c.left + t.x + t.w, bottom: c.top + t.y + t.h, w: innerWidth, h: innerHeight,
+        hostDx: h.left - (c.left + s.x), hostDy: h.top - (c.top + s.y) };
+    })()`);
+    assert.ok(view.right <= view.w && view.bottom <= view.h, "telemetry in view: " + JSON.stringify(view));
+    assert.deepEqual([Math.round(view.hostDx), Math.round(view.hostDy)], [0, 0], "the screen follows the page scroll");
+    await page.setViewport(1600, 1000);
+    await page.waitFor("document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect().height > PCE_STDeckLogic.MIN_CANVAS.h", 3000, "larger canvas");
+    s = await sizes();
+    assert.ok(s.scrollW <= s.clientW && s.scrollH <= s.clientH, "no scroll bars: " + JSON.stringify(s));
+  } finally {
+    await page.close(true);
+  }
+});
+
 test("settings made on the deck (memory and monitor) apply on index.html", async function () {
   let page = await openDeck();
   await page.evaluate("PCE_STDeckMachine.setRamKB(2048); true");

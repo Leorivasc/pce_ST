@@ -201,7 +201,7 @@ for t in library_archive library_package disk_library disk_library_add_files st_
 node tests/automation/headless.test.js  # automation API: 19 tests, ~2 min
 node tests/automation/mcp.test.js       # MCP server over stdio, a few seconds
 node tests/browser/browser.test.js  # page in real Chrome: 56 tests, ~2 min
-node tests/browser/deck.test.js     # the Neon Deck page in real Chrome: 22 tests, ~30 s
+node tests/browser/deck.test.js     # the Neon Deck page in real Chrome: 23 tests, ~30 s
 ```
 
 - All but the library suite need `scripts/build-core.sh` to have been run first.

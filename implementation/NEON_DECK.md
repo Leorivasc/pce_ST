@@ -66,8 +66,18 @@ Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter 
 - **Presets.** EMULATION (screen, machine, media, telemetry), WORK (adds the floppy
   library, the data feed and snapshots), STORAGE (floppy library, hard disks, remote
   sync). The PANELS panel switches them and opens single panels (also KEYBOARD and
-  JOYSTICK). In a canvas under 780 px high, SNAPSHOTS goes to the right end of the low
-  row (the left column has no room for it) and the WORK library is narrower.
+  JOYSTICK).
+- **Layout.** Three columns. The left one: the Neon Deck tools, PANELS, SNAPSHOTS. The
+  middle one: the screen and the low row under it. The side one: MACHINE, MEDIA and one
+  panel under them (data feed, telemetry, remote sync, joystick). The panels of a column do not
+  overlap and stay inside the canvas, also the panels that a preset hides (PANELS opens
+  them in their preset rectangles). MEDIA gets shorter, to its minimum, to give TELEMETRY
+  its 340 px. The canvas is never smaller than `deck_logic.MIN_CANVAS` (1140 x 850), the size
+  that holds every panel of every preset at its minimum size. In a smaller window the
+  page scrolls: `deck.html` has no `overflow: hidden`, and the canvas margins are 44 px
+  (as in the layout), so a vertical scroll bar does not cause a horizontal one. The
+  screen follows the window height, so it stays in view; in EMULATION the low-row panels
+  open over the bottom of the screen.
 - **Panel order.** A panel opened from its launcher is moved to the end of the drawing
   and click lists (`deck_logic.moveToEnd`), so it is on top. The order is not saved.
 - **Drops.** On the screen: a 192K file is loaded as a ROM; another file goes into the
@@ -86,8 +96,8 @@ Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter 
 
 ## Tests
 
-- `tests/library/deck_logic.test.js` (33 tests): the pure logic in Node.
-- `tests/browser/deck.test.js` (22 tests): the page in headless Chrome, with EmuTOS.
+- `tests/library/deck_logic.test.js` (35 tests): the pure logic in Node.
+- `tests/browser/deck.test.js` (23 tests): the page in headless Chrome, with EmuTOS.
   The telemetry test reaches the EmuTOS desktop with turbo.
 
 ## Not ported, on purpose

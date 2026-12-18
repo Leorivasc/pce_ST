@@ -82,63 +82,75 @@ test("presets: an unknown preset gives WORK", function () {
   assert.deepEqual(Logic.defaultPanels("nonsense", 1200, 900), Logic.defaultPanels("work", 1200, 900));
 });
 
-test("presets: in a 1200 x 900 window the visible panels of each preset do not overlap", function () {
-  for (const name of Logic.PRESET_NAMES) {
-    const shown = Logic.defaultPanels(name, 1200, 900).filter(function (p) { return p.visible; });
-    for (let i = 0; i < shown.length; i++) {
-      for (let j = i + 1; j < shown.length; j++) {
-        const a = shown[i], b = shown[j];
-        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-        assert.equal(overlap, false, name + ": " + a.key + " overlaps " + b.key);
+// Window sizes from smaller than the smallest canvas to a large screen.
+const WINDOW_SIZES = [[300, 200], [1100, 700], [1100, 744], [1280, 720], [1366, 768], [1280, 800], [1200, 900],
+  [1440, 900], [1920, 1080], [2560, 1440]];
+
+// The canvas of the deck page for a window: the window less the margins, never smaller than
+// MIN_CANVAS (the page then scrolls).
+function canvasFor(size) {
+  return { w: Math.max(Logic.MIN_CANVAS.w, size[0] - 44), h: Math.max(Logic.MIN_CANVAS.h, size[1] - 44) };
+}
+
+test("presets: every panel is inside the canvas at its minimum size or more, in every window size", function () {
+  // Also the panels a preset hides: PANELS opens them in these rectangles.
+  for (const size of WINDOW_SIZES) {
+    const c = canvasFor(size);
+    for (const name of Logic.PRESET_NAMES) {
+      for (const p of Logic.defaultPanels(name, size[0], size[1])) {
+        const where = size.join(" x ") + " " + name + ": " + p.key + " " + [p.x, p.y, p.w, p.h].join("/");
+        assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= c.w && p.y + p.h <= c.h, where + " is inside " + c.w + " x " + c.h);
+        assert.ok(p.w >= p.minSize.w && p.h >= p.minSize.h, where + " is at least its minimum size");
       }
     }
   }
 });
 
-test("presets: in a 1200 x 900 window every panel is inside the canvas", function () {
-  const cw = 1200 - 44, ch = 900 - 44;
-  for (const name of Logic.PRESET_NAMES) {
-    for (const p of Logic.defaultPanels(name, 1200, 900)) {
-      assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= cw && p.y + p.h <= ch,
-        name + ": " + p.key + " " + [p.x, p.y, p.w, p.h].join("/") + " is inside " + cw + " x " + ch);
-    }
-  }
-});
-
-// Window sizes from the smallest canvas (1100 x 700) to a large screen.
-const WINDOW_SIZES = [[1100, 700], [1100, 744], [1280, 720], [1366, 768], [1280, 800], [1200, 900], [1920, 1080], [2560, 1440]];
-
-test("presets: SNAPSHOTS is inside the canvas at its minimum size or more, in every window size", function () {
+test("presets: the visible panels of a preset do not overlap, in every window size", function () {
   for (const size of WINDOW_SIZES) {
-    const cw = Math.max(1100, size[0] - 44), ch = Math.max(700, size[1] - 44);
     for (const name of Logic.PRESET_NAMES) {
-      const p = Logic.defaultPanels(name, size[0], size[1]).find(function (q) { return q.key === "snapshots"; });
-      const where = size.join(" x ") + " " + name + ": snapshots " + [p.x, p.y, p.w, p.h].join("/");
-      assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= cw && p.y + p.h <= ch, where + " is inside " + cw + " x " + ch);
-      assert.ok(p.w >= p.minSize.w && p.h >= p.minSize.h, where + " is at least its minimum size");
+      const shown = Logic.defaultPanels(name, size[0], size[1]).filter(function (p) { return p.visible; });
+      for (let i = 0; i < shown.length; i++) {
+        for (let j = i + 1; j < shown.length; j++) {
+          const a = shown[i], b = shown[j];
+          const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+          assert.equal(overlap, false, size.join(" x ") + " " + name + ": " + a.key + " overlaps " + b.key);
+        }
+      }
     }
   }
 });
 
-test("presets: in a short window WORK moves SNAPSHOTS to the low row, beside a narrower library", function () {
+test("presets: the side column stacks MACHINE, MEDIA and the panel under them", function () {
   for (const size of WINDOW_SIZES) {
-    const shown = Logic.defaultPanels("work", size[0], size[1]).filter(function (p) { return p.visible; });
-    const snapshots = shown.find(function (p) { return p.key === "snapshots"; });
-    for (const other of shown) {
-      if (other === snapshots) continue;
-      const overlap = snapshots.x < other.x + other.w && other.x < snapshots.x + snapshots.w &&
-        snapshots.y < other.y + other.h && other.y < snapshots.y + snapshots.h;
-      assert.equal(overlap, false, size.join(" x ") + ": snapshots overlaps " + other.key);
+    for (const name of Logic.PRESET_NAMES) {
+      const panels = Logic.defaultPanels(name, size[0], size[1]);
+      const find = function (key) { return panels.find(function (p) { return p.key === key; }); };
+      const media = find("media");
+      assert.equal(media.y, find("machine").y + find("machine").h + 10, "MEDIA is under MACHINE");
+      for (const key of ["feed", "telemetry", "remote", "joystick"]) {
+        assert.ok(find(key).y >= media.y + media.h + 10, size.join(" x ") + " " + name + ": " + key + " is under MEDIA");
+      }
     }
   }
-  const short = Logic.defaultPanels("work", 1100, 700);
-  const find = function (key) { return short.find(function (p) { return p.key === key; }); };
-  assert.equal(find("snapshots").y, find("library").y, "in the low row");
-  assert.equal(find("snapshots").x + find("snapshots").w, find("screen").x + find("screen").w, "at the right end");
-  assert.equal(find("library").x + find("library").w + 10, find("snapshots").x, "the library ends a gap before it");
-  // A tall window keeps SNAPSHOTS in the left column, under PANELS.
-  const tall = Logic.defaultPanels("work", 1200, 900);
-  assert.equal(tall.find(function (p) { return p.key === "snapshots"; }).x, 18);
+});
+
+test("presets: SNAPSHOTS is under PANELS in the left column", function () {
+  for (const size of WINDOW_SIZES) {
+    const panels = Logic.defaultPanels("work", size[0], size[1]);
+    const find = function (key) { return panels.find(function (p) { return p.key === key; }); };
+    assert.equal(find("snapshots").x, find("panels").x);
+    assert.equal(find("snapshots").y, find("panels").y + find("panels").h + 10);
+  }
+});
+
+test("presets: in EMULATION the screen fits the window; the low row stays inside the canvas", function () {
+  // In a wide window the height limits the screen.
+  const panels = Logic.defaultPanels("emulation", 1920, 900);
+  const find = function (key) { return panels.find(function (p) { return p.key === key; }); };
+  assert.equal(find("screen").y + find("screen").h, 900 - 44 - 12, "the screen ends 12 px above the canvas bottom");
+  // The keyboard is hidden in EMULATION; PANELS opens it over the bottom of the screen.
+  assert.equal(find("keyboard").y + find("keyboard").h, 900 - 44 - 12);
 });
 
 test("presets: the screen panel keeps room for a picture with the ST's aspect", function () {
@@ -157,10 +169,20 @@ test("presets: WORK gives the library the whole low row; STORAGE shares it with 
   assert.equal(find(storage, "harddisks").x, find(storage, "library").x + find(storage, "library").w + 10);
 });
 
-test("presets: a small window still gives the minimum canvas of 1100 x 700", function () {
+test("presets: a small window gives the layout of the minimum canvas", function () {
   const small = Logic.defaultPanels("work", 300, 200);
-  const large = Logic.defaultPanels("work", 1144, 744);
-  assert.deepEqual(small, large);
+  const large = Logic.defaultPanels("work", Logic.MIN_CANVAS.w + 44, Logic.MIN_CANVAS.h + 44);
+  for (let i = 0; i < small.length; i++) {
+    assert.equal(small[i].x, large[i].x, small[i].key + " x");
+    assert.equal(small[i].w, large[i].w, small[i].key + " w");
+  }
+});
+
+test("presets: the minimum canvas holds the tallest side column and the widest low row", function () {
+  // Side column of EMULATION: MACHINE 200, MEDIA 250 at least, TELEMETRY 340, gaps and margins.
+  assert.equal(Logic.MIN_CANVAS.h, 28 + 200 + 10 + 250 + 10 + 340 + 12);
+  // Low row of STORAGE: the library (320) and the hard disks (290) beside the side column.
+  assert.ok(Logic.MIN_CANVAS.w - 518 >= 320 + 10 + 290);
 });
 
 // ---- the panel under a point ----
