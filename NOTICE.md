@@ -50,6 +50,19 @@ License: SIL Open Font License 1.1.
 `web/js/render/shaders/crt.frag.glsl` is based on the CRT shader by Timothy
 Lottes (public domain), adapted in jsA8E and used here.
 
+## p5.js
+
+`web/vendor/p5/p5.js`, used by the experimental Neon Deck page (`web/deck.html`):
+p5.js v1.4.1, <https://p5js.org>, by the Processing Foundation and contributors.
+License: GNU LGPL v2.1 (some included parts are under the MIT license; see the notices
+in the file).
+
+## Neon Deck
+
+`web/vendor/neon-deck/neon-deck.js`, the panel framework of `web/deck.html`: the Neon
+Deck bundle of `neon-deck-starter` (commit `5360274`), by Leo Rivas. The deck page itself
+is based on the Neon Deck page of jsA8E (GPL v2, by Leo Rivas), as adapted in pce_MAC.
+
 ## Project code
 
 `core/`, `web/`, `scripts/` and `tests/` are this project's code, under GPL v2.

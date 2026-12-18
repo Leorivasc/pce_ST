@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pce_ST Neon Deck</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        overflow: hidden;
+        background: #000a20;
+        color: #e2f6ef;
+        font-family: Inter, Arial, Helvetica, sans-serif;
+      }
+
+      #cnv {
+        position: relative;
+        margin: 11px auto;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+
+      #cnv canvas {
+        display: block;
+      }
+
+      /* The ST display is a DOM canvas laid over the p5 canvas (js/deck/deck_machine.js). */
+      #deckScreenHost {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1;
+        background: #000;
+        border-radius: 4px;
+      }
+
+      #deckScreenHost.dragOver {
+        outline: 2px dashed #ffff00;
+        outline-offset: -2px;
+      }
+
+      #deckScreenHost:fullscreen {
+        width: 100vw;
+        height: 100vh;
+        background: #000;
+      }
+
+      /* The same rendering classes as index.html (style.css): the picture is sharp, the
+         CRT filter smooths it. */
+      #screen {
+        image-rendering: pixelated;
+        background: #000;
+        outline: none;
+        touch-action: none;
+      }
+
+      #screen:focus-visible {
+        outline: 1px solid rgba(255, 255, 0, 0.6);
+      }
+
+      #screen.crtEnabled {
+        image-rendering: auto;
+        background: transparent;
+      }
+
+      #screen.crtEnabled.crtDisabled {
+        image-rendering: pixelated;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="cnv" aria-label="pce_ST Neon Deck"></main>
+
+    <!-- pce_ST: the same modules as index.html, without its DOM interface (ui.js and the
+         *_ui.js panels). keyboard.js gives the keyboard layout table only; gamepad.js reads
+         physical gamepads. -->
+    <script src="js/core/keymap.js"></script>
+    <script src="js/core/app_proxy.js"></script>
+    <script src="js/core/st_image.js"></script>
+    <script src="js/core/snapshot_codec.js"></script>
+    <script src="js/core/rom_library.js"></script>
+    <script src="js/core/hd_image.js"></script>
+    <script src="js/core/hd_library.js"></script>
+    <script src="js/core/library_archive.js"></script>
+    <script src="js/core/library_package.js"></script>
+    <script src="js/core/disk_library.js"></script>
+    <script src="js/app/remote_workspace.js"></script>
+    <script src="js/app/remote_library.js"></script>
+    <script src="js/app/keyboard.js"></script>
+    <script src="js/app/gamepad.js"></script>
+
+    <!-- Neon Deck: p5.js (global mode) and the Neon Deck framework bundle. -->
+    <script src="vendor/p5/p5.js"></script>
+    <script src="js/deck/deck_conf.js"></script>
+    <script src="vendor/neon-deck/neon-deck.js"></script>
+
+    <!-- The deck: pure logic, the machine bridge, hard disks, remote sync, telemetry,
+         widgets, and the panels (the last one starts the deck). -->
+    <script src="js/deck/deck_logic.js"></script>
+    <script src="js/deck/deck_harddisks.js"></script>
+    <script src="js/deck/deck_machine.js"></script>
+    <script src="js/deck/deck_remote.js"></script>
+    <script src="js/deck/deck_telemetry.js"></script>
+    <script src="js/deck/deck_widgets.js"></script>
+    <script src="js/deck/deck_panels.js"></script>
+  </body>
+</html>

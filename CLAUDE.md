@@ -40,14 +40,15 @@ core into `build/out/` (`NOTES.md`, finding 38).
 | Suite | Command | Time |
 |---|---|---|
 | Core in Node (38 tests) | `node tests/core/core.test.js` | ~1.5 min |
-| Library (20 files) | `for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
+| Library (21 files) | `for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script deck_logic; do node tests/library/$t.test.js \|\| exit 1; done` | seconds |
 | Automation API (19 tests) | `node tests/automation/headless.test.js` | ~2 min |
 | MCP server | `node tests/automation/mcp.test.js` | ~4 s |
 | Page in real Chrome (56 tests) | `node tests/browser/browser.test.js` | ~2 min |
+| Neon Deck page in real Chrome (22 tests) | `node tests/browser/deck.test.js` | ~30 s |
 
 - **One test:** `--only=<part of its name>`, for example
   `node tests/browser/browser.test.js --only="ROM library"`.
-- **Everything:** run the five suites above in order; stop at the first failure.
+- **Everything:** run the six suites above in order; stop at the first failure.
 - **Quick loop:** if you only touched the library or `web/js/core/*`, the library
   suite is usually enough while working; run everything before saying you are done.
 - Browser tests need Chrome or Chromium (`CHROME=/path/to/browser` if it is not on

@@ -37,10 +37,11 @@ repository" below); `PCE_SRC` builds against another tree.
 ```bash
 scripts/build-core.sh                              # 30 s - 2 min -> build/out/
 node tests/core/core.test.js                       # 38 tests, ~1.5 min
-for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script; do node tests/library/$t.test.js || break; done   # 20 files, ~10 s
+for t in library_archive library_package disk_library disk_library_add_files st_image st_image_write snapshot_codec gamepad remote_workspace remote_library remote_library_metadata remote_library_tombstones remote_library_prg_blobs remote_library_safety stx_library stx_convert hd_image hd_library hd_remote build_script deck_logic; do node tests/library/$t.test.js || break; done   # 21 files, ~10 s
 node tests/automation/headless.test.js             # 19 tests, ~2 min
 node tests/automation/mcp.test.js                  # MCP server over stdio, a few seconds
 node tests/browser/browser.test.js                 # 56 tests in real Chrome, ~2 min
+node tests/browser/deck.test.js                    # the Neon Deck page: 22 tests, ~30 s
 node scripts/serve.js [port]                       # the page at http://127.0.0.1:8080/
 node tests/core/core.test.js --only=floppy         # a single test
 node tests/core/core.test.js /other/rom.img        # with another ROM
@@ -804,6 +805,68 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
   change of the shift mode (PCE draws a whole line when the line starts, so tricks inside
   one line are still not shown).
   The mono monitor still does not draw medium or low lines.
+
+## Finding 44: the Neon Deck page (2026-12-18, branch `neon_deck`)
+
+- **Request (user):** bring the Neon Deck page to pce_ST, as was done for pce_MAC (which
+  took it from A8E).
+- **What was done:** `web/deck.html`, `web/js/deck/` and the vendored `web/vendor/p5/`
+  and `web/vendor/neon-deck/`, copied from pce_MAC and changed for the ST. The design,
+  the files and the rules are in `implementation/NEON_DECK.md`. `index.html` and the
+  shared modules were not changed: the deck repeats the rules of `ui.js` (EmuTOS as the
+  default ROM, 192K user ROMs, memory and monitor, keyboard joystick, gamepad, two mouse
+  buttons, floppy save-back, ACSI C:/D: with "D: needs C:").
+- **ST changes:** a 4:3 screen that follows the video size; a JOYSTICK panel (port 1) in
+  the side column, which switches joystick mode on while it is shown; the 6-row ST
+  keyboard (Caps Lock is an ordinary key); MONO/COLOR and the RAM sizes of the ST; drive
+  rows A:/B: with EJECT (no eject lock on the ST); the floppy contents view reads FAT12;
+  telemetry from the TOS system variables and the TOS header instead of the Mac's low
+  memory.
+- **Bug found by the new browser test, fixed:** the telemetry showed LOW resolution at
+  the EmuTOS mono desktop. EmuTOS writes `sshiftmd` as one byte at `$44C` (the word reads
+  `$0200`); Atari's TOS documents it as a word (`$0002`). The deck now reads the OR of the
+  two bytes. Regression test in `deck_logic.test.js` (failed before the fix).
+- **Layout fixes found by a new test** ("every panel is inside the canvas"): MEDIA is at
+  most 260 px high and TELEMETRY moves up so that it fits in the canvas.
+- **Function keys (user's request, same day):** F1-F10 at the bottom right of the SCREEN
+  panel, as the console keys of A8E's deck. A key is held while the mouse button is down
+  (as on the function-key bar of `index.html`). The SCREEN panel's minimum width is now
+  520 px; the status line is shortened to the space left between the LEDs and the keys.
+  Test first (it failed without the keys).
+- **SNAPSHOTS panel (user's request, same day):** at its minimum height (160 px, the size
+  in a short window) the text was on top of IMPORT: the four buttons took four rows of the
+  112 px wide panel. Now the buttons are in a 2 x 2 grid (SAVE, LOAD, EXPORT, IMPORT), the
+  slot is in short lines (state, short date, ROM, monitor, memory and size) and the
+  hard-disk rule is in the tooltips of SAVE and IMPORT. Test first ("the SNAPSHOTS panel at
+  its minimum height ..."). pce_MAC and A8E had the same problem; fixed there too.
+- **Short windows (user's request, same day):** the left column (DECK TOOLS to y = 288,
+  PANELS 300 px, SNAPSHOTS 160 px) needs a canvas 780 px high; below that SNAPSHOTS was
+  partly below the canvas. Now, when it does not fit, SNAPSHOTS goes to the right end of
+  the low row; in WORK the library is narrower (it ends a gap before it). In EMULATION the
+  low row can be below the screen, so the panel is never placed below the canvas. Tests
+  first, over 8 window sizes from 1100 x 700 to 2560 x 1440 (`deck_logic.test.js`).
+  Same fix in pce_MAC and A8E.
+- **PENDING (next task, agreed with the user on 2026-12-18), layout found by the same
+  check:** in short windows and in
+  EMULATION the default rectangles break other rules: in EMULATION the low-row panels
+  (keyboard, joystick, library, hard disks) are below the canvas at 1366 x 768,
+  1280 x 800, 1920 x 1080 and 2560 x 1440 (they open off-screen from their launchers);
+  REMOTE SYNC is below the canvas under 800 px; MEDIA overlaps DATA FEED (WORK), REMOTE
+  SYNC (STORAGE) and TELEMETRY (EMULATION) under about 820 px; the library and the hard
+  disks are under their minimum height in some sizes. A fix needs a layout rule for each
+  column (what moves or hides when a column is too short).
+- **Tests:** `tests/library/deck_logic.test.js` (33) and `tests/browser/deck.test.js` (22,
+  with EmuTOS; the telemetry test reaches the desktop with turbo). Checked that the
+  browser tests can fail: without the joystick guard, the JOYSTICK test fails.
+  Flaky once in the full run (2026-12-18): `browser.test.js` "a loaded ROM is kept in the
+  ROM library and chosen again after a reload" ("timed out waiting for: ROM removed");
+  it passed on two reruns with `--only`. Not changed.
+- **Not verified:** real touch devices (the long press for the right button), Firefox and
+  Safari, a HiDPI screen, a physical gamepad on the deck, a real WebDAV server from the
+  deck, the CRT filter on a real GPU, color resolutions on the deck. The legal review of
+  p5.js (LGPL-2.1) and Neon Deck (no license file) is open (`NEON_DECK.md`).
+- **Not ported:** the hard-disk server copies, building a floppy from loose files or a
+  folder, adding files to a library floppy.
 
 ## PCE inside the repository (2026-11-19)
 
