@@ -2168,6 +2168,20 @@ class DeckPanel {
         this.minSize = config.minSize || { w: 150, h: 100 };
         this.resizable = config.resizable !== false;
         this.visible = config.visible !== false;
+        // Optional per-panel header style ("band" or "tab"). Empty means the
+        // page default from DeckAppConfig.panelHeaderStyle.
+        this.headerStyle = config.headerStyle || "";
+    }
+
+    /**
+     * Returns the header style to draw: this panel's own style, else the page
+     * default, else "band". Unknown values fall back to "band".
+     * @param {string} [defaultStyle] - Page default style.
+     * @returns {"band"|"tab"} Header style.
+     */
+    resolveHeaderStyle(defaultStyle = "") {
+        const style = this.headerStyle || defaultStyle;
+        return DeckPanel.HEADER_STYLES.includes(style) ? style : "band";
     }
 
     /**
@@ -2288,6 +2302,14 @@ class DeckPanel {
         };
     }
 }
+
+/**
+ * Header styles a panel can draw.
+ * - band: a translucent strip across the full panel width.
+ * - tab: a solid tab from the top-left corner, as wide as the label, with a
+ *   diagonal right edge down to the panel's top border.
+ */
+DeckPanel.HEADER_STYLES = ["band", "tab"];
 
 window.DeckPanel = DeckPanel;
 
@@ -10880,6 +10902,7 @@ const DeckAppMainLoop = {
             minCanvasHeight: 520,
             canvasMarginX: 44,
             canvasMarginY: 44,
+            panelHeaderStyle: "band",
             panels: [],
             createPanelWidgets: () => [],
             createControls: () => [],
@@ -11164,20 +11187,27 @@ const DeckAppMainLoop = {
     drawPanel(panel) {
         const accent = UI[panel.accent] || UI.line;
         const frame = UI.panelFrame || accent;
+        const headerStyle = typeof panel.resolveHeaderStyle === "function"
+            ? panel.resolveHeaderStyle(this.config.panelHeaderStyle)
+            : "band";
         push();
-        stroke(frame[0], frame[1], frame[2], 112);
-        strokeWeight(1);
-        fill(UI.panel[0], UI.panel[1], UI.panel[2], 226);
-        rect(panel.x, panel.y, panel.w, panel.h, 6);
+        if (headerStyle === "tab") {
+            this.drawPanelTabFrame(panel, frame);
+        } else {
+            stroke(frame[0], frame[1], frame[2], 112);
+            strokeWeight(1);
+            fill(UI.panel[0], UI.panel[1], UI.panel[2], 226);
+            rect(panel.x, panel.y, panel.w, panel.h, 6);
 
-        noStroke();
-        fill(frame[0], frame[1], frame[2], 32);
-        rect(panel.x + 1, panel.y + 1, panel.w - 2, 20, 5);
+            noStroke();
+            fill(frame[0], frame[1], frame[2], 32);
+            rect(panel.x + 1, panel.y + 1, panel.w - 2, 20, 5);
 
-        fill(frame[0], frame[1], frame[2], 230);
-        textSize(10);
-        textAlign(LEFT, CENTER);
-        text(panel.label, panel.x + 10, panel.y + 11);
+            fill(frame[0], frame[1], frame[2], 230);
+            textSize(10);
+            textAlign(LEFT, CENTER);
+            text(panel.label, panel.x + 10, panel.y + 11);
+        }
 
         if (this.movePanelsSwitch.getState() && panel.resizable !== false) {
             stroke(frame[0], frame[1], frame[2], 210);
@@ -11186,6 +11216,61 @@ const DeckAppMainLoop = {
             line(panel.x + panel.w - 10, panel.y + panel.h - 4, panel.x + panel.w - 4, panel.y + panel.h - 10);
         }
         pop();
+    },
+
+    /**
+     * Draws a panel frame with a "tab" header: a solid tab from the top-left
+     * corner, as wide as the label, with a diagonal right edge down to the
+     * top border of the panel body. The caller owns push()/pop().
+     * @param {Object} panel - Panel rectangle and metadata.
+     * @param {number[]} frame - Frame color.
+     * @returns {void}
+     */
+    drawPanelTabFrame(panel, frame) {
+        const { x, y, w, h } = panel;
+        const radius = 6;
+        const tabHeight = 20;
+        const padX = 10;
+        const slant = 14;
+
+        textSize(10);
+        const labelWidth = textWidth(String(panel.label || ""));
+        const tabWidth = constrain(labelWidth + padX * 2, radius * 2, Math.max(radius * 2, w - slant - radius));
+        const bodyTop = y + tabHeight;
+
+        // Outline and body: the top edge follows the tab, then the body top.
+        stroke(frame[0], frame[1], frame[2], 112);
+        strokeWeight(1);
+        fill(UI.panel[0], UI.panel[1], UI.panel[2], 226);
+        beginShape();
+        vertex(x + radius, y);
+        vertex(x + tabWidth, y);
+        vertex(x + tabWidth + slant, bodyTop);
+        vertex(x + w - radius, bodyTop);
+        quadraticVertex(x + w, bodyTop, x + w, bodyTop + radius);
+        vertex(x + w, y + h - radius);
+        quadraticVertex(x + w, y + h, x + w - radius, y + h);
+        vertex(x + radius, y + h);
+        quadraticVertex(x, y + h, x, y + h - radius);
+        vertex(x, y + radius);
+        quadraticVertex(x, y, x + radius, y);
+        endShape(CLOSE);
+
+        // Solid tab in the frame color.
+        noStroke();
+        fill(frame[0], frame[1], frame[2], 230);
+        beginShape();
+        vertex(x, bodyTop);
+        vertex(x, y + radius);
+        quadraticVertex(x, y, x + radius, y);
+        vertex(x + tabWidth, y);
+        vertex(x + tabWidth + slant, bodyTop);
+        endShape(CLOSE);
+
+        // Label in the panel color, so it reads on the solid tab.
+        fill(UI.panel[0], UI.panel[1], UI.panel[2]);
+        textAlign(LEFT, CENTER);
+        text(panel.label, x + padX, y + tabHeight / 2 + 1);
     },
 
     /**

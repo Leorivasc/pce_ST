@@ -18,8 +18,8 @@ Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter 
 |---|---|
 | `web/deck.html` | The page: styles of the screen host, the script order. |
 | `web/vendor/p5/p5.js` | p5.js v1.4.1 (from `neon-deck-starter/vendor/`, commit `5360274`). |
-| `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, same commit). Do not edit: it is generated there. |
-| `web/js/deck/deck_conf.js` | `DeckAppConfig`: the page key `pce_st_deck` (Neon Deck keeps the layout in `localStorage.neonDeckState` under it). |
+| `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, commit `f6636b5`: the commit above plus the panel header style of 2026-12-19, see `NOTES.md`). Do not edit: it is generated there. |
+| `web/js/deck/deck_conf.js` | `DeckAppConfig`: the page key `pce_st_deck` (Neon Deck keeps the layout in `localStorage.neonDeckState` under it) and `panelHeaderStyle: "tab"` (panel headers are tabs, not full-width strips). |
 | `web/js/deck/deck_logic.js` | Pure logic (Node and page): clip path, screen fit (4:3), presets, panel under a point, panel order, key rectangles, modifiers, the joystick direction, the TOS system variables and header, rates. |
 | `web/js/deck/deck_machine.js` | `PCE_STDeckMachine`: the bridge to the machine (screen, keyboard, mouse, joystick, ROM, memory and monitor, floppies, floppy library, snapshots, drops). |
 | `web/js/deck/deck_harddisks.js` | `PCE_STDeckHardDisks`: ACSI C: and D:, create (FAT16), add, mount (with the restart), save-back. |

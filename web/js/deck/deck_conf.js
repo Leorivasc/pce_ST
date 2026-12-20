@@ -2,5 +2,7 @@
 // key keeps the deck layout apart from other Neon Deck pages on the same origin.
 window.DeckAppConfig = {
   pageKey: "pce_st_deck",
+  // Panel headers are a solid tab as wide as the label ("band" is the full-width strip).
+  panelHeaderStyle: "tab",
   dataSources: [],
 };
