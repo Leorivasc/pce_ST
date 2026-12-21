@@ -2937,22 +2937,55 @@ class DeckPopup {
     }
 
     /**
-     * Computes responsive popup bounds.
+     * Computes responsive popup bounds. The box is centered in the part of the
+     * canvas that is visible in the browser window, so it stays in view when
+     * the canvas is larger than the window and the page is scrolled.
      * @returns {{x:number,y:number,w:number,h:number}} Popup bounds.
      */
     getPopupBounds() {
-        const w = Math.min(420, Math.max(280, width - 80));
+        const area = this.getVisibleCanvasArea();
+        const w = Math.min(420, Math.max(280, area.w - 80));
         push();
         textSize(12);
         const messageLines = this.wrapText(this.activePopup.message || "", w - 48);
         pop();
-        const h = Math.min(Math.max(170, 118 + messageLines.length * 18), Math.max(170, height - 80));
+        const h = Math.min(Math.max(170, 118 + messageLines.length * 18), Math.max(170, area.h - 80));
         return {
-            x: Math.round((width - w) / 2),
-            y: Math.round((height - h) / 2),
+            x: Math.round(area.x + (area.w - w) / 2),
+            y: Math.round(area.y + (area.h - h) / 2),
             w,
             h
         };
+    }
+
+    /**
+     * Returns the part of the canvas that is visible in the browser window, in
+     * canvas coordinates. It is the full canvas when the canvas element or the
+     * window size is not known, or when no part of the canvas is visible.
+     * @returns {{x:number,y:number,w:number,h:number}} Visible canvas area.
+     */
+    getVisibleCanvasArea() {
+        const full = { x: 0, y: 0, w: width, h: height };
+        const canvas = typeof drawingContext !== "undefined" && drawingContext ? drawingContext.canvas : null;
+        if (!canvas || typeof canvas.getBoundingClientRect !== "function" || typeof window === "undefined" || !window.innerWidth || !window.innerHeight) {
+            return full;
+        }
+
+        const rect = canvas.getBoundingClientRect();
+        if (!rect || !rect.width || !rect.height) {
+            return full;
+        }
+
+        const scaleX = width / rect.width;
+        const scaleY = height / rect.height;
+        const left = Math.max(0, -rect.left) * scaleX;
+        const top = Math.max(0, -rect.top) * scaleY;
+        const right = Math.min(rect.width, window.innerWidth - rect.left) * scaleX;
+        const bottom = Math.min(rect.height, window.innerHeight - rect.top) * scaleY;
+        if (right - left < 1 || bottom - top < 1) {
+            return full;
+        }
+        return { x: left, y: top, w: right - left, h: bottom - top };
     }
 
     /**
@@ -7195,7 +7228,7 @@ class DeckDataTable extends window.DeckWidget {
         push();
         noStroke();
         fill(UI.panel[0], UI.panel[1], UI.panel[2], 250);
-        rect(metrics.contentX, this.y, metrics.contentW, this.headerHeight, this.toolsVisible ? 0 : 5, 5, 0, 0);
+        rect(metrics.contentX, this.y, metrics.contentWOuter, this.headerHeight, this.toolsVisible ? 0 : 5, 5, 0, 0);
 
         fill(accent[0], accent[1], accent[2], 24);
         rect(metrics.contentX, this.y, metrics.viewportW, this.headerHeight, this.toolsVisible ? 0 : 5, 5, 0, 0);
@@ -7583,9 +7616,11 @@ class DeckDataTable extends window.DeckWidget {
 
         return {
             contentX,
-            contentW: contentWOuter,
+            // Visible width of the content area (table width without the tools bar).
+            contentWOuter,
             viewportW,
             bodyH,
+            // Full width of all columns (can be more than contentWOuter).
             contentW,
             contentH,
             needsVScroll,
@@ -8620,13 +8655,17 @@ class SignalDialWidget {
      */
     draw(contextOrValue) {
         const value = window.SignalWidgetValueResolver.resolveValue(contextOrValue, this.value);
-        const size = Math.max(40, Math.min(this.w, this.h - 18));
+        // The dial uses the area above a band for the title. Its ring stroke is
+        // SignalDialWidget.RING_WEIGHT wide and half of it is outside the
+        // diameter, so the diameter is made smaller by that width.
+        const dialAreaH = Math.max(20, this.h - SignalDialWidget.TITLE_BAND);
+        const size = Math.max(40, Math.min(this.w, dialAreaH) - SignalDialWidget.RING_WEIGHT);
         const cx = this.x + this.w / 2;
-        const cy = this.y + Math.max(size / 2, (this.h - 18) / 2);
+        const cy = this.y + dialAreaH / 2;
 
         push();
         this.drawDial(cx, cy, size, value);
-        this.drawTitle(cx, this.y + this.h - 14);
+        this.drawTitle(cx, this.y + this.h - 8);
         pop();
     }
 
@@ -8645,7 +8684,7 @@ class SignalDialWidget {
 
         noFill();
         stroke(UI.muted[0], UI.muted[1], UI.muted[2], 90);
-        strokeWeight(10);
+        strokeWeight(SignalDialWidget.RING_WEIGHT);
         circle(cx, cy, size);
 
         stroke(activeColor[0], activeColor[1], activeColor[2], 230);
@@ -8812,6 +8851,11 @@ class SignalDialWidget {
         return fallback;
     }
 }
+
+/** Stroke width of the dial ring, in px. */
+SignalDialWidget.RING_WEIGHT = 10;
+/** Height of the band under the dial where the title is drawn, in px. */
+SignalDialWidget.TITLE_BAND = 22;
 
 window.SignalDialWidget = SignalDialWidget;
 

@@ -44,7 +44,7 @@ core into `build/out/` (`NOTES.md`, finding 38).
 | Automation API (19 tests) | `node tests/automation/headless.test.js` | ~2 min |
 | MCP server | `node tests/automation/mcp.test.js` | ~4 s |
 | Page in real Chrome (56 tests) | `node tests/browser/browser.test.js` | ~2 min |
-| Neon Deck page in real Chrome (24 tests) | `node tests/browser/deck.test.js` | ~30 s |
+| Neon Deck page in real Chrome (25 tests) | `node tests/browser/deck.test.js` | ~30 s |
 
 - **One test:** `--only=<part of its name>`, for example
   `node tests/browser/browser.test.js --only="ROM library"`.

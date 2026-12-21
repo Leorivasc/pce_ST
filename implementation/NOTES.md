@@ -914,6 +914,27 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
 - **Results (Chrome in WSL):** `deck.test.js` 24 passed, library 21 files passed.
 - **Not verified:** the other themes than the default one, by eye.
 
+## Finding 47: deck popups stay in view in a scrolled window (2026-12-20, branch `neon_deck`)
+
+- **Request (user):** in `neon-deck-starter`'s new visual tester, the alert and confirm
+  popups moved the page to the top; the user asked for a fix, and for the new bundle in the
+  four projects.
+- **Change:** the Neon Deck bundle comes from `neon-deck-starter` commit `fb83a44`.
+  `DeckPopup` puts its box in the middle of the part of the canvas that the window shows,
+  not in the middle of the full canvas. Before, in a window smaller than the canvas and
+  scrolled, the box was out of view and only the dark cover showed. The same commit also
+  fixes two widgets that this deck does not use: the `DeckDataTable` header width and the
+  `SignalDialWidget` title, which was drawn over the ring. The bundle is copied to
+  `web/vendor/neon-deck/neon-deck.js` (before the copy it was the same as commit `f6636b5`).
+- **Test first:** `tests/browser/deck.test.js`, "in a small scrolled window a popup opens in view, and the
+  page does not scroll": a 600 x 400 window scrolled to the bottom right; an alert box
+  must be inside the window and the scroll position must not change. It failed with the
+  old bundle (the box was at -198, -139). The first version read the scroll position too
+  early, before the scroll bars came, and failed by 16 px in two projects; it now waits
+  for the page to settle.
+- **Results (Chrome in WSL):** `deck.test.js` 25 passed.
+- **Not verified:** a real touch device, Firefox and Safari.
+
 ## PCE inside the repository (2026-11-19)
 
 - **Decision (user):** PCE's source is vendored with `git subtree` in

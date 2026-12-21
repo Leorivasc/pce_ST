@@ -452,6 +452,40 @@ test("a window smaller than the canvas scrolls to every panel; a large window ha
   }
 });
 
+test("in a small scrolled window a popup opens in view, and the page does not scroll", async function () {
+  const page = await openDeck();
+  try {
+    // Arrange: the canvas is larger than the window; scroll to the bottom right.
+    await page.setViewport(600, 400);
+    await page.waitFor("document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect().height >= PCE_STDeckLogic.MIN_CANVAS.h", 3000, "minimum canvas");
+    // The scroll bars come after the resize; scroll again when the page is settled.
+    await page.evaluate("window.scrollTo(1e6, 1e6); true");
+    await page.sleep(500);
+    await page.evaluate("window.scrollTo(1e6, 1e6); true");
+    await page.sleep(200);
+    const before = await page.evaluate("[Math.round(scrollX), Math.round(scrollY)]");
+    assert.ok(before[0] > 0 && before[1] > 0, "the page is scrolled: " + before);
+    // Act: open an alert.
+    await page.evaluate("window.NeonDeck.alert({ title: 'TEST', message: 'Hello' }); true");
+    await page.sleep(300);
+    const r = await page.evaluate(`(function () {
+      var c = document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect();
+      var k = c.width / width, b = DeckAppMainLoop.popupManager.getPopupBounds();
+      return { open: DeckAppMainLoop.popupManager.isOpen(), scroll: [Math.round(scrollX), Math.round(scrollY)],
+        left: c.left + b.x * k, top: c.top + b.y * k, right: c.left + (b.x + b.w) * k, bottom: c.top + (b.y + b.h) * k,
+        w: innerWidth, h: innerHeight };
+    })()`);
+    await page.evaluate("DeckAppMainLoop.popupManager.close(true); true");
+    // Assert: the box is inside the window and the scroll position is the same.
+    assert.equal(r.open, true);
+    assert.deepEqual(r.scroll, before, "the page did not scroll");
+    assert.ok(r.left >= 0 && r.top >= 0 && r.right <= r.w && r.bottom <= r.h, "the popup is in view: " + JSON.stringify(r));
+    await noPageErrors(page);
+  } finally {
+    await page.close(true);
+  }
+});
+
 test("settings made on the deck (memory and monitor) apply on index.html", async function () {
   let page = await openDeck();
   await page.evaluate("PCE_STDeckMachine.setRamKB(2048); true");
