@@ -1,22 +1,25 @@
-# The Neon Deck page (`web/deck.html`)
+# The Neon Deck page (`web/index.html`)
 
-An experimental second page for the emulator. It draws the shell on a p5.js canvas with
-the Neon Deck framework (movable panels, themes, popups, a data feed). `web/index.html`
-stays the main page and is not changed: both pages use the same machine, libraries and
-browser storage.
+The main view of the emulator (since 2026-12-30): the server's `/` and the published site
+open it. It draws the shell on a p5.js canvas with the Neon Deck framework (movable
+panels, themes, popups, a data feed). The former page is the classic view,
+`web/classic.html`: the CLASSIC button of the MACHINE panel opens it (after a
+confirmation, with the same URL options), and its deck button, next to the layout
+buttons, comes back. Both pages use the same machine, libraries and browser storage.
 
-Origin: the deck page of pce_MAC (`web/deck.html`, `web/js/deck/`), itself ported from
-A8E's deck page (`jsA8E/deck.html`, its guide `implementation/neon_deck.md`). Ported here
+Origin: the deck page of pce_MAC (`web/index.html`, `web/js/deck/`), itself ported from
+A8E's deck page (`jsA8E/index.html`, its guide `implementation/neon_deck.md`). Ported here
 on 2026-12-18 and changed for the Atari ST. Attribution of p5.js and Neon Deck:
 `NOTICE.md`.
 
-Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter off).
+Open it at `http://127.0.0.1:8080/` (the server sends `/` to `web/index.html`; use
+`web/index.html?crt=0` for options: `?crt=0` turns the CRT filter off).
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `web/deck.html` | The page: styles of the screen host, the script order. |
+| `web/index.html` | The page: styles of the screen host, the script order. |
 | `web/vendor/p5/p5.js` | p5.js v1.4.1 (from `neon-deck-starter/vendor/`, commit `5360274`). |
 | `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, commit `fb83a44`: the commit above plus the panel header style of 2026-12-19 and the popup that stays in view of 2026-12-20, see `NOTES.md`). Do not edit: it is generated there. |
 | `web/js/deck/deck_conf.js` | `DeckAppConfig`: the page key `pce_st_deck` (Neon Deck keeps the layout in `localStorage.neonDeckState` under it) and `panelHeaderStyle: "tab"` (panel headers are tabs, not full-width strips). |
@@ -30,16 +33,16 @@ Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter 
 
 ## How it works
 
-- **ROM.** As on `index.html`: the saved ROM choice, else EmuTOS
+- **ROM.** As on `classic.html`: the saved ROM choice, else EmuTOS
   (`roms/emutos/etos192us.img`). A user ROM must be 192K; it goes into the ROM library.
   REMOVE goes back to EmuTOS.
-- **Screen.** The emulator screen is the same DOM canvas as on `index.html` (`#screen`,
+- **Screen.** The emulator screen is the same DOM canvas as on `classic.html` (`#screen`,
   an OffscreenCanvas in the worker), placed over the p5 canvas in the SCREEN panel with a
   4:3 picture. The render size follows the video size of the machine (640x400 mono,
   320x200 or 640x200 color). Panels drawn above the screen are cut out of it with an
   even-odd `clip-path`. The screen is hidden while a Neon Deck popup is open. The footer
   has the LEDs of A:, B:, C:, D: and the mouse, the status line and, at the bottom right,
-  the function keys F1-F10 (as the function-key bar of `index.html`: a key is held while
+  the function keys F1-F10 (as the function-key bar of `classic.html`: a key is held while
   the mouse button is down, and the screen keeps the keyboard focus). The SCREEN panel is
   at least 520 px wide, so that the keys fit next to the LEDs.
 - **Keyboard.** Key events on the focused screen go to the ST (`onKeyDown(code)`) when
@@ -50,10 +53,10 @@ Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter 
 - **Joystick (port 1).** The JOYSTICK panel has a stick area and a FIRE button. Joystick
   mode follows the panel or the keyboard joystick (KEY JOY in MACHINE: the arrow keys
   and Left Ctrl, remembered in `pce_st_key_joystick`). A physical gamepad switches
-  joystick mode on, as on `index.html`. Hiding the panel lets go of the stick.
+  joystick mode on, as on `classic.html`. Hiding the panel lets go of the stick.
 - **Mouse.** A click on the running screen captures the pointer (Pointer Lock). Two
   buttons. Touch moves the pointer as a trackpad; a long press (500 ms) is a right click.
-- **The ST's rules are copied from the main page**, not shared, so that `index.html`
+- **The ST's rules are copied from the main page**, not shared, so that `classic.html`
   stays unchanged: guest writes to a floppy are saved back to the library 1.5 s after the
   last write (`.msa` becomes `.st`), a hard-disk change on a running machine waits for a
   restart (the deck offers it), D: needs C:, snapshots are refused while a hard disk is
@@ -61,7 +64,7 @@ Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter 
 - **Shared settings.** `pce_st_crt_enabled`, `pce_st_ram_kb`, `pce_st_monitor`,
   `pce_st_rom_choice`, `pce_st_key_joystick`, the floppy, ROM and hard-disk libraries,
   the snapshot slot (`pce_st_snapshots`) and the remote settings
-  (`pce_st.remoteWorkspace.v1`) are the same as on `index.html`. The deck's own key:
+  (`pce_st.remoteWorkspace.v1`) are the same as on `classic.html`. The deck's own key:
   `pce_st_deck_layout_preset`.
 - **Presets.** EMULATION (screen, machine, media, telemetry), WORK (adds the floppy
   library, the data feed and snapshots), STORAGE (floppy library, hard disks, remote
@@ -74,7 +77,7 @@ Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter 
   them in their preset rectangles). MEDIA gets shorter, to its minimum, to give TELEMETRY
   its 340 px. The canvas is never smaller than `deck_logic.MIN_CANVAS` (1140 x 850), the size
   that holds every panel of every preset at its minimum size. In a smaller window the
-  page scrolls: `deck.html` has no `overflow: hidden`, and the canvas margins are 44 px
+  page scrolls: `index.html` has no `overflow: hidden`, and the canvas margins are 44 px
   (as in the layout), so a vertical scroll bar does not cause a horizontal one. The
   screen follows the window height, so it stays in view; in EMULATION the low-row panels
   open over the bottom of the screen.

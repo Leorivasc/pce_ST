@@ -100,7 +100,9 @@ node scripts/serve.js            # port 8080
 node scripts/serve.js 9000       # another port
 ```
 
-Open <http://127.0.0.1:8080/> in Chrome or Chromium and press **Start**.
+Open <http://127.0.0.1:8080/> in Chrome or Chromium. It opens the main view, the Neon Deck
+page (`web/index.html`); the classic view is `web/classic.html` (the CLASSIC button of the
+MACHINE panel), where you press **Start**.
 Opening `web/index.html` through `file://` does not work: the browser will not
 load `.wasm` or workers from disk, so the server is required.
 
@@ -276,7 +278,8 @@ build/               Build output (not versioned)
 - `implementation/jsA8E_integration.md`: analysis of jsA8E's shell and the
   phase 2 plan.
 - `implementation/LIBRARY.md`: plan for the disk library (step 3).
-- `implementation/NEON_DECK.md`: the experimental Neon Deck page (`web/deck.html`).
+- `implementation/NEON_DECK.md`: the Neon Deck page, the main view (`web/index.html`); the
+  classic view is `web/classic.html`.
 - `requirements.md`: goal, scope, risks and open questions.
 
 ## Credits

@@ -1,5 +1,5 @@
 "use strict";
-// Tests of web/deck.html (the Neon Deck page) in a real (headless) Chrome.
+// Tests of web/index.html (the Neon Deck page) in a real (headless) Chrome.
 //
 // Usage:  node tests/browser/deck.test.js [--only=text]
 // Requirements: as tests/browser/browser.test.js (scripts/build-core.sh already run and
@@ -10,7 +10,7 @@
 // panels), PCE_STDeckHardDisks, PCE_STDeckTelemetry and DeckAppMainLoop (Neon Deck).
 // Input goes through real mouse and key events where the behavior is about input.
 //
-// The deck starts with the EmuTOS ROM of the repository (roms/emutos/), as index.html does.
+// The deck starts with the EmuTOS ROM of the repository (roms/emutos/), as classic.html does.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -82,7 +82,7 @@ const PAGE_HELPERS = `
 const openPages = new Set();
 
 async function openDeck(query) {
-  const page = await chrome.openPage(base + "/web/deck.html" + (query === undefined ? "?crt=0" : query));
+  const page = await chrome.openPage(base + "/web/index.html" + (query === undefined ? "?crt=0" : query));
   openPages.add(page);
   const close = page.close;
   page.close = function (keepData) { openPages.delete(page); return close(keepData); };
@@ -95,7 +95,7 @@ async function openDeck(query) {
 }
 
 async function openIndex() {
-  const page = await chrome.openPage(base + "/web/index.html?crt=0");
+  const page = await chrome.openPage(base + "/web/classic.html?crt=0");
   openPages.add(page);
   const close = page.close;
   page.close = function (keepData) { openPages.delete(page); return close(keepData); };
@@ -155,6 +155,24 @@ test("the deck page loads in English with the WORK preset, EmuTOS running and no
   assert.equal(ui.rom, "EmuTOS");
   await page.sleep(500);
   await noPageErrors(page);
+  await page.close();
+});
+
+test("the deck is the main view: CLASSIC opens classic.html after a confirmation, and classic.html links back", async function () {
+  const page = await openDeck();
+  assert.equal(await page.evaluate("location.pathname"), "/web/index.html");
+  const point = await page.evaluate("(function(){var p=DeckAppMainLoop.panelWidgets.find(function(e){return e.key==='machine';}).widget;" +
+    "var b=p.buttons.find(function(t){return t.label==='CLASSIC';});" +
+    "var c=document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect();" +
+    "return {x:c.left+b.x+b.w/2,y:c.top+b.y+b.h/2};})()");
+  await clickCanvas(page, point);
+  await page.waitFor("DeckAppMainLoop.popupManager.isOpen()", 5000, "the confirmation");
+  await page.evaluate("DeckAppMainLoop.popupManager.close(true); true");
+  await page.waitFor("location.pathname === '/web/classic.html' && document.readyState === 'complete' && !!document.getElementById('linkDeckView')", 20000, "the classic view");
+  assert.equal(await page.evaluate("location.search"), "?crt=0", "the URL options go with the page");
+  assert.equal(await page.evaluate("document.getElementById('linkDeckView').getAttribute('href')"), "index.html");
+  await page.evaluate("document.getElementById('linkDeckView').click(); true");
+  await page.waitFor("location.pathname === '/web/index.html' && window.DeckAppMainLoop && DeckAppMainLoop.layoutManager", 20000, "the deck again");
   await page.close();
 });
 
@@ -486,7 +504,7 @@ test("in a small scrolled window a popup opens in view, and the page does not sc
   }
 });
 
-test("settings made on the deck (memory and monitor) apply on index.html", async function () {
+test("settings made on the deck (memory and monitor) apply on classic.html", async function () {
   let page = await openDeck();
   await page.evaluate("PCE_STDeckMachine.setRamKB(2048); true");
   await page.evaluate("PCE_STDeckMachine.setMonitor(false); true");
@@ -557,7 +575,7 @@ test("floppy library: NEW FLOPPY, a folder, the trash; a floppy in a drive can b
   await page.close();
 });
 
-test("snapshots: the deck's quick slot is the one index.html shows; a restore brings the machine back", async function () {
+test("snapshots: the deck's quick slot is the one classic.html shows; a restore brings the machine back", async function () {
   let page = await openDeck();
   await page.evaluate("PCE_STDeckMachine.quickSave().then(function () { return true; })");
   const slot = await page.evaluate("PCE_STDeckMachine.state.quickSnapshot && PCE_STDeckMachine.state.quickSnapshot.meta");
@@ -569,7 +587,7 @@ test("snapshots: the deck's quick slot is the one index.html shows; a restore br
   await page.close(true);
   page = await openIndex();
   await page.evaluate("document.getElementById('btnSnapshots').click(); true");
-  await page.waitFor("document.querySelector('.snapshot-slot-state').textContent === 'Saved'", 5000, "the slot on index.html");
+  await page.waitFor("document.querySelector('.snapshot-slot-state').textContent === 'Saved'", 5000, "the slot on classic.html");
   assert.match(await page.evaluate("document.querySelector('.snapshot-slot-meta').textContent"), /ROM EmuTOS {2}\| {2}mono, 1024K/);
   await page.close();
 });

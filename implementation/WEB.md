@@ -9,7 +9,8 @@ is built. For what was taken from jsA8E and what was left out, see
 
 ```text
 web/
-  index.html               page structure (toolbar, screen, mobile tools, ROM notice)
+  classic.html             the classic view: toolbar, screen, mobile tools, ROM notice
+  index.html               the main view, the Neon Deck page (NEON_DECK.md)
   style.css                styles (from jsA8E, plus a few PCE_ST additions at the end)
   emulator_worker.js       worker: message dispatcher around PCE_STApp
   js/

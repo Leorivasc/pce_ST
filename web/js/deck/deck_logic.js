@@ -1,4 +1,4 @@
-// Pure logic of the Neon Deck page (deck.html): no DOM, no p5, no machine. The deck
+// Pure logic of the Neon Deck page (index.html): no DOM, no p5, no machine. The deck
 // scripts use it in the page, and tests/library/deck_logic.test.js loads it in Node.
 //
 // - clipPathFor / fitAspect: the emulator screen is a DOM canvas over the p5 canvas; the

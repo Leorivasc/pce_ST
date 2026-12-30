@@ -1,6 +1,6 @@
-// Neon Deck panels of the deck page (deck.html).
+// Neon Deck panels of the deck page (index.html).
 //
-// Each panel matches one part of the index.html interface. Panels draw on the p5 canvas
+// Each panel matches one part of the classic.html interface. Panels draw on the p5 canvas
 // and call window.PCE_STDeckMachine for every machine action; they may read state, for
 // example app().isRunning(). The emulator screen is the only DOM element of the deck; the
 // SCREEN panel places it.
@@ -63,6 +63,11 @@
     window.NeonDeck.confirm({ title: title, message: message, confirmLabel: "OK" }).then(function (ok) {
       if (ok) action();
     });
+  }
+
+  // The URL options (crt, library...) go with the page.
+  function openClassicView() {
+    window.location.href = "classic.html" + window.location.search;
   }
 
   function button(label, opts) {
@@ -226,7 +231,7 @@
   // SCREEN: places the DOM emulator canvas over the panel body. The footer has the drive
   // and hard-disk LEDs and the machine status.
 
-  // Function keys under the picture, as the function-key bar of index.html: the key is
+  // Function keys under the picture, as the function-key bar of classic.html: the key is
   // held while the mouse button is down, and the screen keeps the keyboard focus.
   const FUNCTION_KEYS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"];
   const FKEY_W = 24;
@@ -273,7 +278,7 @@
       return { w: 520, h: 240 };
     }
 
-    // The black display area is the DOM host itself (see deck.html). Neon Deck draws all
+    // The black display area is the DOM host itself (see index.html). Neon Deck draws all
     // panel frames before all panel contents, so a fill here would cover the frame of a
     // panel placed above the screen.
     draw() {
@@ -324,7 +329,7 @@
   };
 
   // When the KEYBOARD panel is hidden, its held key and modifiers let go (as the
-  // index.html keyboard does when it is hidden).
+  // classic.html keyboard does when it is hidden).
   const keyboardGuard = {
     key: "keyboardGuard",
     wasVisible: false,
@@ -335,7 +340,7 @@
     },
   };
 
-  // Joystick mode follows the JOYSTICK panel (as the on-screen joystick of index.html):
+  // Joystick mode follows the JOYSTICK panel (as the on-screen joystick of classic.html):
   // shown, the machine reads the stick instead of the numeric keypad; hidden, the stick
   // lets go.
   const joystickGuard = {
@@ -450,6 +455,14 @@
           w: 80,
           tooltip: "ST display fullscreen (F11 on the display)",
           onClick: M.toggleScreenFullscreen,
+        })),
+        // The classic view is the other page (classic.html). It shares the library,
+        // the preferences and the snapshots, but the machine starts again there.
+        this.add(button("CLASSIC", {
+          tooltip: "Open the classic view (the machine restarts there)",
+          onClick: function () {
+            confirmThen("CLASSIC VIEW", "Open the classic view? The machine restarts there.", openClassicView);
+          },
         })),
       ];
       this.ramSelect = this.add(new window.DeckSelect(0, 0, 80, 22, M.RAM_OPTIONS, M.state.ramKB, {
@@ -1107,7 +1120,7 @@
   }
 
   // -------------------------------------------------------------------
-  // SNAPSHOTS: the quick slot shared with index.html, export and import.
+  // SNAPSHOTS: the quick slot shared with classic.html, export and import.
 
   // The panel is narrow (112 px of content in the left column) and short (122 px at its
   // minimum height): the buttons are in a 2 x 2 grid and the text is in short lines.
@@ -1506,7 +1519,7 @@
   }
 
   // -------------------------------------------------------------------
-  // Layout presets, like the Emulation and Work layouts of index.html. Each preset sets
+  // Layout presets, like the Emulation and Work layouts of classic.html. Each preset sets
   // the position and the visibility of every panel (js/deck/deck_logic.js).
 
   const PRESET_STORAGE_KEY = "pce_st_deck_layout_preset";

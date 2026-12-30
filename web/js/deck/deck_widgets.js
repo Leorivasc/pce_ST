@@ -1,4 +1,4 @@
-// Canvas widgets of the Neon Deck page (deck.html).
+// Canvas widgets of the Neon Deck page (index.html).
 //
 // They add what the ST deck needs to the Neon Deck set: toolbar buttons with active, busy
 // and disabled states, a selectable list, a password field, the Atari ST keyboard and the

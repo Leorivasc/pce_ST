@@ -1,4 +1,4 @@
-// Emulator bridge of the Neon Deck page (deck.html).
+// Emulator bridge of the Neon Deck page (index.html).
 //
 // This file owns every DOM part of the deck page: the emulator screen canvas (laid over
 // the p5 canvas), the physical keyboard, the mouse (Pointer Lock, and a trackpad mode for
@@ -7,8 +7,8 @@
 // every frame; they never call the machine directly for an action.
 //
 // The deck is a second page: it uses the same machine, ROM library, floppy library, hard
-// disks, snapshot storage and preference keys as index.html, so a setting made on one page
-// applies on the other. index.html keeps its logic in its DOM modules (js/app/*_ui.js);
+// disks, snapshot storage and preference keys as classic.html, so a setting made on one page
+// applies on the other. classic.html keeps its logic in its DOM modules (js/app/*_ui.js);
 // the parts of that logic the deck needs are repeated here without DOM, and those modules
 // are not changed.
 (function () {
@@ -113,7 +113,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // Preferences shared with index.html.
+  // Preferences shared with classic.html.
 
   function readPref(key) {
     try { return window.localStorage ? window.localStorage.getItem(key) : null; } catch (e) { return null; }
@@ -358,7 +358,7 @@
   }
 
   // The arrow keys and Left Ctrl are the stick and the fire button while this is on. The
-  // choice is shared with index.html.
+  // choice is shared with classic.html.
   function setKeyJoystick(on, remember) {
     state.keyJoystick = !!on;
     if (remember !== false) writePref(KEYS.keyJoystick, state.keyJoystick ? "1" : "0");
@@ -368,7 +368,7 @@
   }
 
   // The JOYSTICK panel is shown or hidden: joystick mode follows it (as the on-screen
-  // joystick of index.html does); hiding it lets go of the stick.
+  // joystick of classic.html does); hiding it lets go of the stick.
   function setJoystickPanel(visible) {
     state.joystickPanel = !!visible;
     const app = state.app;
@@ -979,7 +979,7 @@
     return libraryAction(libraryCall("purgeTrash", entry.id), "Purged " + entry.name);
   }
 
-  // Package export and import use the same .pcest format as index.html.
+  // Package export and import use the same .pcest format as classic.html.
   function exportLibrary(workspaceOnly) {
     const method = workspaceOnly ? "exportWorkspacePackage" : "exportPackage";
     const fileName = workspaceOnly ? "workspace.pcest" : "library.pcest";
@@ -1211,7 +1211,7 @@
 
   async function boot() {
     // The CRT filter is off by default; "?crt=0" or "?crt=1" overrides the stored choice for
-    // this session, as on index.html.
+    // this session, as on classic.html.
     const urlCrt = readUrlParam("crt");
     state.crtEnabled = urlCrt === "0" ? false : urlCrt === "1" ? true : readPref(KEYS.crt) === "true";
     state.ramKB = readRamPref();

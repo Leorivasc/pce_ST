@@ -1,5 +1,5 @@
 "use strict";
-// Tests of web/index.html in a real (headless) Chrome.
+// Tests of web/classic.html (the classic view) in a real (headless) Chrome.
 //
 // Usage:  node tests/browser/browser.test.js [--only=text]
 // Requirements: scripts/build-core.sh already run and Chrome/Chromium installed
@@ -50,7 +50,7 @@ const PAGE_HELPERS = `
 // emulating it; with the filter off the tests are fast and far less sensitive to
 // the load of the machine they run on.
 async function openPage(query) {
-  const page = await chrome.openPage(base + "/web/index.html" + (query === undefined ? "?crt=0" : query));
+  const page = await chrome.openPage(base + "/web/classic.html" + (query === undefined ? "?crt=0" : query));
   await page.waitFor("window.PCE_ST_APP && PCE_ST_APP.isRunning()", 45000, "machine running");
   // The library restores the floppies of the last session in the background: wait for it, or
   // it could mount over what a test mounts.
@@ -1379,7 +1379,7 @@ test("files and folders dragged onto the contents view are added to the folder o
     await page.waitFor("!document.querySelector('.disklib-atr-view').hidden", 5000, "the program's contents view");
     await dropAt([path.join(dir, "GAME.PRG")]);
     await page.waitFor("document.querySelector('.disklib-status').textContent.indexOf('only be added to a .st')>=0", 5000, "the refusal");
-    assert.strictEqual(await page.evaluate("location.pathname"), "/web/index.html", "the browser did not open the file");
+    assert.strictEqual(await page.evaluate("location.pathname"), "/web/classic.html", "the browser did not open the file");
     await page.evaluate("document.querySelector('.disklib-atr-back-btn').click()");
 
     await page.evaluate(row(tag + ".st") + ".querySelector('[aria-label=\\'View the files on the floppy\\']').click()");

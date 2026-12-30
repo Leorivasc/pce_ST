@@ -935,6 +935,31 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
 - **Results (Chrome in WSL):** `deck.test.js` 25 passed.
 - **Not verified:** a real touch device, Firefox and Safari.
 
+## Finding 48: the Neon Deck page is the main view (2026-12-30)
+
+- **Request (user):** the Neon Deck page is the main view in the four projects, and the
+  former page stays as an alternative. **Decision (user):** rename the files, keep no
+  `deck.html`, and point every reference to the new names.
+- **Change:** `web/deck.html` is now `web/index.html`; the former `web/index.html` is
+  `web/classic.html`. The titles do not change. `scripts/serve.js` (`/` goes to
+  `web/index.html`) and the redirect page of the published site do not change, so both
+  open the deck. The MACHINE panel of the deck has a CLASSIC button (after FULLSCREEN, so
+  no list covers it): after a confirmation it opens `classic.html` with the same URL
+  options. The classic view has a deck link, `#linkDeckView`, next to the layout buttons
+  (style `.viewSwitchLink` in `web/style.css`). The deck's storage keys do not depend on
+  the file name (`pageKey`). The comments in `web/js/deck/` and the tests now say
+  `classic.html` for the classic view and `index.html` for the deck.
+- **Tests changed for the new names (not weakened):** `browser.test.js` opens
+  `/web/classic.html`; `deck.test.js` opens `/web/index.html` for the deck and
+  `/web/classic.html` where it checks the classic view.
+- **New test:** `deck.test.js`, "the deck is the main view: CLASSIC opens classic.html after
+  a confirmation, and classic.html links back".
+- **Results (Chrome in WSL):** `deck.test.js` 26 passed, `browser.test.js` all passed, library 21
+  files passed, `headless.test.js` all passed, `mcp.test.js` passed. The core suite was not run:
+  this change does not touch the core.
+- **Not verified:** a real phone, Firefox and Safari. The published site changes only
+  when the user publishes it.
+
 ## PCE inside the repository (2026-11-19)
 
 - **Decision (user):** PCE's source is vendored with `git subtree` in

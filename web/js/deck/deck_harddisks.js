@@ -1,5 +1,5 @@
 // ACSI hard disks (C: and D:) for the Neon Deck page, without DOM. The same rules as the
-// hard-disk panel of index.html (js/app/harddisk_ui.js), whose logic is repeated here
+// hard-disk panel of classic.html (js/app/harddisk_ui.js), whose logic is repeated here
 // because that module builds its own HTML:
 //   - at page load the remembered disks are attached before the machine starts;
 //   - TOS only looks for hard disks when it boots, so a mount or an unmount on a running
@@ -9,7 +9,7 @@
 //   - the guest's writes reach the image at once; the disk is saved into the library when
 //     the guest has stopped writing for QUIET_MS, and when it leaves the machine;
 //   - a new disk is empty and formatted (FAT16).
-// Not here: the server copies (harddisks/ folder of remote sync). index.html has them.
+// Not here: the server copies (harddisks/ folder of remote sync). classic.html has them.
 // The HARD DISKS panel (deck_panels.js) reads getView() and calls the actions.
 (function () {
   "use strict";

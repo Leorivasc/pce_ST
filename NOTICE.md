@@ -52,14 +52,14 @@ Lottes (public domain), adapted in jsA8E and used here.
 
 ## p5.js
 
-`web/vendor/p5/p5.js`, used by the experimental Neon Deck page (`web/deck.html`):
+`web/vendor/p5/p5.js`, used by the Neon Deck page (`web/index.html`, the main view):
 p5.js v1.4.1, <https://p5js.org>, by the Processing Foundation and contributors.
 License: GNU LGPL v2.1 (some included parts are under the MIT license; see the notices
 in the file).
 
 ## Neon Deck
 
-`web/vendor/neon-deck/neon-deck.js`, the panel framework of `web/deck.html`: the Neon
+`web/vendor/neon-deck/neon-deck.js`, the panel framework of `web/index.html`: the Neon
 Deck bundle of `neon-deck-starter` (commit `5360274`), by Leo Rivas. The deck page itself
 is based on the Neon Deck page of jsA8E (GPL v2, by Leo Rivas), as adapted in pce_MAC.
 
@@ -73,7 +73,7 @@ symbols, same license).
 
 Parts of the shell come from jsA8E (origin commit `30fb949`, GPL v2, by Leo Rivas,
 based on A8E by AnimaInCorpore and Sascha Springer): the page structure and CSS
-(`web/index.html`, `web/style.css`, `web/assets/leds.png`), the CRT vertex and
+(`web/classic.html`, `web/style.css`, `web/assets/leds.png`), the CRT vertex and
 fragment shaders (`web/js/render/shaders/`), and the logic and structure of the
 user interface (themes, screen sizing, fullscreen, run/pause handling, mobile
 tools), reworked for the ST. The list of what was copied and what was left out is
