@@ -396,6 +396,8 @@ const DeckApi = {
             setPanelLayoutEditMode: api.setPanelLayoutEditMode,
             setPanelVisibility: api.setPanelVisibility,
             resetLayout: api.resetLayout,
+            fitLayout: api.fitLayout,
+            isLayoutFitted: api.isLayoutFitted,
             alert: api.alert,
             confirm: api.confirm,
             toggleFullscreen: api.toggleFullscreen,
@@ -10948,6 +10950,10 @@ const DeckAppMainLoop = {
             canvasMarginY: 44,
             panelHeaderStyle: "band",
             panels: [],
+            // Optional: (view, context) => [{ key, x, y, w, h, visible? }]. The panel
+            // rectangles for a window size (view: width, height, canvasWidth,
+            // canvasHeight). With it the layout follows the window (see fitLayout).
+            fitPanels: null,
             createPanelWidgets: () => [],
             createControls: () => [],
             onReady: () => {},
@@ -11029,6 +11035,8 @@ const DeckAppMainLoop = {
         this.layoutManager.applyPanelLayout(state.layout || []);
         this.syncPanelBoundComponents();
         this.applyElementLayout(state.elements || []);
+        this.layoutFitted = this.isSavedLayoutFitted(state);
+        this.refitLayout();
         this.attachFullscreenResizeListener();
         this.attachDomTextInputListeners();
         this.installNeonDeckApi();
@@ -11110,6 +11118,7 @@ const DeckAppMainLoop = {
     mouseReleased() {
         if (!this.ready || this.popupManager.isOpen()) return;
         const layoutRelease = this.layoutManager.handleMouseReleased();
+        this.handleUserLayoutEdit(layoutRelease);
         if (this.handleLayoutToggleClick(layoutRelease, mouseX, mouseY)) {
             this.updateDomPointerMode();
         }
@@ -11150,6 +11159,89 @@ const DeckAppMainLoop = {
         this.resizeCanvasToAvailableSpace();
         resizeCanvas(this.canvasWidth, this.canvasHeight);
         this.resizeCanvasContainer();
+        this.refitLayout();
+    },
+
+    /**
+     * Reports whether the saved layout follows the window. A saved flag wins. A saved
+     * layout from before the flag existed is kept as it is: it can be a layout made by
+     * hand. A first visit (no saved layout) follows the window.
+     * @param {Object} state - Persisted page state.
+     * @returns {boolean} True when the layout follows the window.
+     */
+    isSavedLayoutFitted(state = {}) {
+        if (typeof state.layoutFitted === "boolean") {
+            return state.layoutFitted;
+        }
+        return !(Array.isArray(state.layout) && state.layout.length > 0);
+    },
+
+    /**
+     * Returns the panel layout that config.fitPanels gives for the current window.
+     * @returns {Array<Object>} Panel layout states, or an empty array without fitPanels.
+     */
+    getFittedLayout() {
+        if (typeof this.config.fitPanels !== "function") {
+            return [];
+        }
+        const view = {
+            width: window.innerWidth,
+            height: window.innerHeight,
+            canvasWidth: this.canvasWidth,
+            canvasHeight: this.canvasHeight
+        };
+        const layout = this.config.fitPanels(view, this.getContext());
+        return Array.isArray(layout) ? layout : [];
+    },
+
+    /**
+     * Applies config.fitPanels for the current window, with the visibility it gives,
+     * and makes the layout follow the window again. The page calls it, for example,
+     * when the user picks a layout preset.
+     * @returns {boolean} True when the page has fitPanels.
+     */
+    fitLayout() {
+        if (!this.layoutManager || typeof this.config.fitPanels !== "function") {
+            return false;
+        }
+        this.layoutFitted = true;
+        this.layoutManager.applyPanelLayout(this.getFittedLayout());
+        this.syncPanelBoundComponents();
+        this.saveLayoutState();
+        return true;
+    },
+
+    /**
+     * Moves and resizes the panels to config.fitPanels for the current window, when the
+     * layout follows the window. The visibility of the panels does not change, so a
+     * panel the user opened or closed stays open or closed.
+     * @returns {boolean} True when the panels were fitted.
+     */
+    refitLayout() {
+        if (!this.layoutFitted || !this.layoutManager || typeof this.config.fitPanels !== "function") {
+            return false;
+        }
+        const rects = this.getFittedLayout().map((panel) => ({ key: panel.key, x: panel.x, y: panel.y, w: panel.w, h: panel.h }));
+        this.layoutManager.applyPanelLayout(rects);
+        this.syncPanelBoundComponents();
+        return true;
+    },
+
+    /**
+     * Stops the layout from following the window after the user moved or resized a
+     * panel, so a new window size does not undo a layout made by hand.
+     * @param {Object|null} release - Result of layoutManager.handleMouseReleased().
+     * @returns {void}
+     */
+    handleUserLayoutEdit(release) {
+        if (!release || !this.layoutFitted) {
+            return;
+        }
+        const panelMoved = release.moved && typeof release.key === "string" && release.key.startsWith("panel:");
+        if (release.resized || panelMoved) {
+            this.layoutFitted = false;
+            window.DeckState.savePatch({ layoutFitted: false });
+        }
     },
 
     /**
@@ -11971,6 +12063,7 @@ const DeckAppMainLoop = {
         window.DeckState.savePatch({
             theme: currentThemeName,
             layout: this.layoutManager.getPanelLayout(),
+            layoutFitted: this.layoutFitted !== false,
             elements: this.getElementLayout(),
             layoutOwners: this.layoutManager.itemPanelOwners
         });
@@ -11990,6 +12083,8 @@ const DeckAppMainLoop = {
         this.layoutManager.panelLayout = this.getPanelConfigs().map((panel) => window.DeckPanel.fromConfig(panel));
         this.syncPanelBoundComponents();
         this.applyElementLayout(this.defaultElementLayout);
+        this.layoutFitted = true;
+        this.refitLayout();
         this.saveLayoutState();
         this.emitTelemetry("SYSTEM", "Layout reset to defaults");
         this.config.onReset(this.getContext());
@@ -12288,6 +12383,8 @@ const DeckAppMainLoop = {
             setPanelLayoutEditMode: (enabled) => this.setPanelLayoutEditMode(enabled),
             setPanelVisibility: (key, visible) => this.setPanelVisibility(key, visible),
             resetLayout: () => this.resetLayout(),
+            fitLayout: () => this.fitLayout(),
+            isLayoutFitted: () => this.layoutFitted === true,
             alert: (messageOrOptions, opts) => this.popupManager.alert(messageOrOptions, opts),
             confirm: (messageOrOptions, opts) => this.popupManager.confirm(messageOrOptions, opts),
             toggleFullscreen: () => this.toggleFullscreen(),
@@ -12325,6 +12422,7 @@ const DeckAppMainLoop = {
                 return entry ? entry.control : null;
             },
             resetLayout: () => this.resetLayout(),
+            fitLayout: () => this.fitLayout(),
             toggleFullscreen: () => this.toggleFullscreen(),
             toggleTheme: () => this.toggleTheme()
         };

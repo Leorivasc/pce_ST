@@ -1537,12 +1537,19 @@
     return Logic.defaultPanels(preset, window.innerWidth, window.innerHeight);
   }
 
+  // The preset in use. Neon Deck calls fitPanels with each new window size (fullscreen on
+  // and off, a resized window) until the user moves or resizes a panel.
+  let currentPreset = storedPreset();
+
+  function fitPanels(view) {
+    return Logic.defaultPanels(currentPreset, view.width, view.height);
+  }
+
   function applyLayoutPreset(name) {
     const d = deck();
     if (!d.layoutManager || !Logic.isPreset(name)) return;
-    d.layoutManager.applyPanelLayout(defaultPanels(name));
-    d.syncPanelBoundComponents();
-    d.saveLayoutState();
+    currentPreset = name;
+    d.fitLayout();
     try {
       window.localStorage.setItem(PRESET_STORAGE_KEY, name);
     } catch (e) {
@@ -1639,6 +1646,7 @@
     canvasMarginX: 44,
     canvasMarginY: 44,
     panels: defaultPanels(storedPreset()),
+    fitPanels: fitPanels,
     createPanelWidgets: createPanels,
     // The emulator draws its own canvas, so the deck does not need 60 fps. 30 fps halves
     // the p5 cost and keeps the LEDs and hover feedback smooth.

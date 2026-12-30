@@ -470,6 +470,58 @@ test("a window smaller than the canvas scrolls to every panel; a large window ha
   }
 });
 
+test("the preset follows the window (fullscreen on and off) until the user drags a panel", async function () {
+  const page = await openDeck();
+  // True when the panel rectangles are the preset's for the window size.
+  const isPreset = function (preset, w, h) {
+    return "PCE_STDeckLogic.defaultPanels('" + preset + "', " + w + ", " + h + ").every(function (p) {" +
+      " var q = DeckAppMainLoop.layoutManager.getPanel(p.key); return q.x === p.x && q.y === p.y && q.w === p.w && q.h === p.h; })";
+  };
+  const rect = function (key) {
+    return page.evaluate("(function () { var p = DeckAppMainLoop.layoutManager.getPanel('" + key + "'); return [p.x, p.y, p.w, p.h]; })()");
+  };
+  const viewport = async function (w, h) {
+    await page.setViewport(w, h);
+    await page.waitFor("innerWidth === " + w + " && innerHeight === " + h, 3000, w + "x" + h);
+  };
+  try {
+    // A window, the STORAGE preset; a larger window (as fullscreen), then the window again.
+    await viewport(1280, 800);
+    await page.evaluate("PCE_STDeckPanels.applyLayoutPreset('storage'); true");
+    await page.waitFor(isPreset("storage", 1280, 800), 3000, "STORAGE for 1280x800");
+    await viewport(1920, 1080);
+    await page.waitFor(isPreset("storage", 1920, 1080), 3000, "STORAGE for 1920x1080");
+    await viewport(1280, 800);
+    await page.waitFor(isPreset("storage", 1280, 800), 3000, "STORAGE for 1280x800 again");
+    assert.equal(await page.evaluate("localStorage.getItem('pce_st_deck_layout_preset')"), "storage");
+    // The user drags MACHINE by its header: a new window size keeps the layout.
+    const from = await page.evaluate(`(function () {
+      NeonDeck.setPanelLayoutEditMode(true);
+      var p = DeckAppMainLoop.layoutManager.getPanel('machine'), r = document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect();
+      return { x: r.left + p.x + 60, y: r.top + p.y + 10 };
+    })()`);
+    await page.mouse("mouseMoved", from.x, from.y);
+    await page.mouse("mousePressed", from.x, from.y, "left");
+    for (let i = 1; i <= 5; i++) {
+      await page.mouse("mouseMoved", from.x - 6 * i, from.y + 4 * i, "left");
+      await page.sleep(40);
+    }
+    await page.mouse("mouseReleased", from.x - 30, from.y + 20, "left");
+    await page.waitFor("NeonDeck.isLayoutFitted() === false", 3000, "the user layout");
+    const machine = await rect("machine");
+    const screen = await rect("screen");
+    await viewport(1600, 1000);
+    await page.sleep(400);
+    assert.deepEqual(await rect("machine"), machine, "the dragged panel stays");
+    assert.deepEqual(await rect("screen"), screen, "the other panels stay");
+    // The preset again: it fits this window and follows it again.
+    await page.evaluate("PCE_STDeckPanels.applyLayoutPreset('work'); true");
+    await page.waitFor(isPreset("work", 1600, 1000) + " && NeonDeck.isLayoutFitted()", 3000, "WORK for 1600x1000");
+  } finally {
+    await page.close();
+  }
+});
+
 test("in a small scrolled window a popup opens in view, and the page does not scroll", async function () {
   const page = await openDeck();
   try {
