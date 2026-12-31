@@ -979,6 +979,15 @@
     return libraryAction(libraryCall("purgeTrash", entry.id), "Purged " + entry.name);
   }
 
+  // The package of an export: the worker proxy gives it as bytes (Uint8Array), the
+  // library on the main thread as an ArrayBuffer (buffer). Without this a main-thread
+  // export downloaded the text "undefined".
+  function packageBytes(result) {
+    if (result && result.bytes) return result.bytes;
+    if (result && result.buffer) return new Uint8Array(result.buffer);
+    throw new Error("the library export gave no data");
+  }
+
   // Package export and import use the same .pcest format as classic.html.
   function exportLibrary(workspaceOnly) {
     const method = workspaceOnly ? "exportWorkspacePackage" : "exportPackage";
@@ -990,7 +999,7 @@
     }
     log("LIBRARY", "Exporting " + fileName + "...");
     return Promise.resolve(pending).then(function (result) {
-      downloadBytes(result.bytes, result.fileName || fileName);
+      downloadBytes(packageBytes(result), result.fileName || fileName);
       log("LIBRARY", "Exported " + (result.fileName || fileName));
     }).catch(function (err) {
       log("LIBRARY", "Export failed: " + errorText(err, "unknown"), "error");

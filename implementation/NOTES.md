@@ -986,6 +986,22 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
 - **Not verified:** the real Fullscreen API in headless Chrome (the test changes the window
   size, which sends the same `resize` event); Firefox and Safari.
 
+## Finding 50: the deck's library EXPORT gave the text "undefined" (2026-12-30)
+
+- **Report (user, on A8E):** the deck's library EXPORT downloads one file with the text
+  "undefined". The same code is in this project's deck.
+- **Cause:** `web/js/deck/deck_machine.js` `exportLibrary` read `result.bytes`. The deck's
+  library is on the main thread (`web/js/core/disk_library.js`), and its export gives an
+  ArrayBuffer in `buffer`. `new Blob([undefined])` is the text "undefined", so EXPORT and
+  WORKSPACE always gave a 9-byte `.pcest` file. `classic.html` was not affected: its
+  `packageBytes` takes both.
+- **Fix:** `packageBytes(result)` in `deck_machine.js` (bytes, else
+  `new Uint8Array(buffer)`, else an error in the DATA FEED).
+- **New test:** `deck.test.js`, "EXPORT and WORKSPACE download a ZIP package (.pcest), not
+  the text 'undefined'". Before the fix it failed: "library.pcest: a ZIP package, got
+  {... size: 9, head: [117,110,100,101]}".
+- **Results (Chrome in WSL):** `deck.test.js` 28 passed.
+
 ## PCE inside the repository (2026-11-19)
 
 - **Decision (user):** PCE's source is vendored with `git subtree` in

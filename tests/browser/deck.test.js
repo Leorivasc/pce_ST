@@ -522,6 +522,31 @@ test("the preset follows the window (fullscreen on and off) until the user drags
   }
 });
 
+// Bug: the deck's library is on the main thread and gives the package as an ArrayBuffer
+// (result.buffer); the deck read result.bytes and the download was the text "undefined".
+test("EXPORT and WORKSPACE download a ZIP package (.pcest), not the text 'undefined'", async function () {
+  const page = await openDeck();
+  try {
+    for (const w of [{ only: false, name: "library.pcest" }, { only: true, name: "workspace.pcest" }]) {
+      const file = await page.evaluate(`(async function () {
+        var files = [], create = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+        URL.createObjectURL = function (blob) { files.push({ blob: blob }); return create.call(URL, blob); };
+        HTMLAnchorElement.prototype.click = function () { if (files.length) files[files.length - 1].name = this.download; };
+        try { await PCE_STDeckMachine.exportLibrary(${w.only}); } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+        if (files.length !== 1) return { count: files.length };
+        var head = Array.from(new Uint8Array(await files[0].blob.slice(0, 4).arrayBuffer()));
+        return { count: 1, name: files[0].name, size: files[0].blob.size, head: head };
+      })()`);
+      assert.equal(file.count, 1, w.name + ": one download");
+      assert.equal(file.name, w.name);
+      assert.deepEqual(file.head, [0x50, 0x4b, 0x03, 0x04], w.name + ": a ZIP package, got " + JSON.stringify(file));
+      assert.ok(file.size >= 22, w.name + ": size " + file.size);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test("in a small scrolled window a popup opens in view, and the page does not scroll", async function () {
   const page = await openDeck();
   try {
