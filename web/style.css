@@ -2958,7 +2958,7 @@ canvas.crtEnabled {
 .disklib-cols-header,
 .disklib-row {
   display: grid;
-  grid-template-columns: 28px minmax(150px, 1fr) repeat(4, 42px) 112px;
+  grid-template-columns: 28px minmax(150px, 1fr) repeat(4, 42px) 176px;
   align-items: center;
   column-gap: 4px;
   padding: 3px 6px;
@@ -2968,12 +2968,12 @@ canvas.crtEnabled {
   border-bottom: 1px solid var(--sub-panel-inner-border);
   color: var(--sub-panel-dim);
   font-size: var(--fs-xs);
-  min-width: 512px;
+  min-width: 576px;
   flex-shrink: 0;
 }
 .disklib-list {
   flex: 1 1 auto;
-  min-width: 512px;
+  min-width: 576px;
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 96px;
@@ -3039,7 +3039,8 @@ canvas.crtEnabled {
   color: var(--text);
 }
 .disklib-col-actions {
-  width: 11em;
+  /* Room for all seven buttons of a disk row on one line. */
+  white-space: nowrap;
 }
 .disklib-type {
   min-width: 28px;

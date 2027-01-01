@@ -945,6 +945,23 @@
           });
         });
         actionCell.appendChild(moveOne);
+        const renameOne = document.createElement("button");
+        renameOne.type = "button";
+        renameOne.className = "disklib-action-btn disklib-rename-btn";
+        renameOne.title = "Rename " + info.name;
+        renameOne.innerHTML = '<i class="fa-solid fa-pen"></i>';
+        renameOne.addEventListener("click", function (event) {
+          event.stopPropagation();
+          const name = prompt("Disk name:", info.name);
+          if (!name || name.trim() === info.name) return;
+          library.renameFile(info.id, name).then(function (result) {
+            setStatus("Renamed " + info.name + " to " + (result && result.name ? result.name : name.trim()), "success");
+            render();
+          }).catch(function (err) {
+            setStatus(err && err.message ? err.message : "Unable to rename the disk", "error");
+          });
+        });
+        actionCell.appendChild(renameOne);
         if (typeof library.listRevisions === "function" && typeof library.selectRevision === "function") {
           const revisions = library.listRevisions(info.id);
           if (revisions.length > 1) {

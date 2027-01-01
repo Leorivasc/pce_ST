@@ -1002,6 +1002,32 @@ repository on `C:` and built through `/mnt/c`), `scripts/build-core.sh` had work
   {... size: 9, head: [117,110,100,101]}".
 - **Results (Chrome in WSL):** `deck.test.js` 28 passed.
 
+## Finding 51: rename a disk of the library (2026-12-31)
+
+- **Report (user, on A8E):** after import and export with duplicate disks, there is no way to
+  rename a disk in the library (only folders). The plan was agreed with the user for the four
+  projects.
+- **Core:** `renameFile(id, name)` in `web/js/core/disk_library.js`. The name is normalized;
+  the extension stays (a name without one gets the old one, a name with another
+  supported extension, such as `.PRG` for a `.ST` image, is refused). A name
+  that another disk of the same folder has is refused, case-insensitive
+  (`disk_library_duplicate`). `metaModified` is set, so remote sync carries the rename
+  (`applyMetadata` already takes renames). A mounted floppy stays in its drive.
+- **Deck:** RENAME renames the selected disk, or else the selected folder, to the NAME field.
+  The DATA FEED logs "Renamed X to Y".
+- **Classic view:** a pen button on each disk row (`prompt` for the name). The action column
+  was 112px with a cell of `width: 11em` (132px), so a sixth button already went to a second
+  line. Now the column is 176px, the buttons do not wrap, and the list minimum width is 576px
+  (was 512px). Measured in Chrome on A8E (same CSS): one line, row 26px.
+- **New tests:** `tests/library/disk_library.test.js` (rename, mounted disk, extension,
+  duplicate, blank name, unknown id, manifest); `deck.test.js`, "RENAME renames the selected
+  floppy (it stays in its drive); classic.html renames with the pen of its row". The test opens
+  `classic.html` with the same URL options (`location.search`), so the page uses the test's own
+  libraries (`?library=`).
+- **Results (Chrome and Node 22 in WSL):** `disk_library.test.js` passed; `deck.test.js`
+  29 passed; `browser.test.js` all tests passed.
+- **Not verified:** a rename carried by remote sync to a second machine.
+
 ## PCE inside the repository (2026-11-19)
 
 - **Decision (user):** PCE's source is vendored with `git subtree` in

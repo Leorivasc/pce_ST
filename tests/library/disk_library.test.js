@@ -192,6 +192,30 @@ async function main() {
   assert.equal(prgDownload.name, "TOOL.ST");
   assert.equal(prgDownload.originalName, "TOOL.PRG");
   assert.equal(prgDownload.converted, true);
+  // renameFile: the extension stays, a name without it gets the old one, a name another
+  // disk of the folder has (any case) is refused, metaModified moves (remote sync), and a
+  // mounted disk stays in its drive.
+  const renameA = await library.addFile("RENAME-A.ST", new Uint8Array([7]));
+  const renameB = await library.addFile("RENAME-B.ST", new Uint8Array([8]));
+  await library.mountFile(renameA.id, 0);
+  const unmountedBefore = unmounted.length;
+  const renamed = await library.renameFile(renameA.id, "  Renamed.ST  ");
+  assert.equal(renamed.name, "Renamed.ST");
+  assert.equal(renamed.mountedSlot, 0, "the disk stays mounted");
+  assert.equal(unmounted.length, unmountedBefore, "no unmount");
+  assert.equal((await library.renameFile(renameA.id, "No extension")).name, "No extension.ST");
+  await assert.rejects(library.renameFile(renameA.id, "rename-b.st"), /already exists/);
+  await assert.rejects(library.renameFile(renameA.id, "   "), /Invalid disk name/);
+  await assert.rejects(library.renameFile("no-such-id", "X.ST"), /not found/);
+  await assert.rejects(library.renameFile(renameA.id, "OTHER.PRG"), /must keep the \.st extension/);
+  assert.equal(library.listFiles().find(function (f) { return f.id === renameA.id; }).name, "No extension.ST");
+  const renameExport = await library.inspectPackage((await library.exportPackage({})).buffer);
+  const renameRecord = renameExport.manifest.library.find(function (e) { return e.id === renameA.id; });
+  assert.equal(renameRecord.name, "No extension.ST");
+  assert.ok(Date.parse(renameRecord.metaModifiedAt) > 0, "metaModifiedAt for remote sync");
+  await library.unmountFile(renameA.id);
+  await library.deleteFile(renameA.id);
+  await library.deleteFile(renameB.id);
   console.log("disk_library.test.js passed");
 }
 

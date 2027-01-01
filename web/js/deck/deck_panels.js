@@ -693,12 +693,14 @@
             this.nameInput.setValue("");
           },
         })),
+        // RENAME gives the selected disk or folder (one row is selected) the NAME field.
         this.add(button("RENAME", {
           w: 54,
-          tooltip: "Rename the selected folder to the NAME field",
-          isDisabled: function () { return !folder() || !name(); },
+          tooltip: "Rename the selected disk or folder to the NAME field",
+          isDisabled: function () { return !name() || !(file() || (folder() && true)); },
           onClick: () => {
-            M.renameLibraryFolder(folder(), name());
+            if (file()) M.renameLibraryFile(file(), name());
+            else M.renameLibraryFolder(folder(), name());
             this.nameInput.setValue("");
           },
         })),

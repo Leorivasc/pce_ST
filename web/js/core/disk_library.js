@@ -821,6 +821,41 @@
         });
       }
 
+      // Renames a disk in its folder. The format does not change: the new name keeps the
+      // disk's extension, and a name without it gets the extension of the old name. A name
+      // that another disk of the folder has (case is ignored) is refused. metaModified
+      // changes, so remote sync carries the new name (applyMetadata). A mounted disk stays
+      // in its drive.
+      function renameFile(id, name) {
+        const entry = getEntry(id);
+        if (!entry) return Promise.reject(new Error("Disk library entry not found"));
+        let normalized = normalizeName(name);
+        if (!normalized) return Promise.reject(new Error("Invalid disk name"));
+        if (getExtension(normalized) !== entry.format) {
+          if (isSupportedName(normalized)) {
+            return Promise.reject(new Error("The new name must keep the ." + entry.format + " extension"));
+          }
+          const dot = entry.name.lastIndexOf(".");
+          normalized += dot > 0 ? entry.name.substring(dot) : "." + entry.format;
+        }
+        if (normalized === entry.name) return Promise.resolve(getFileInfo(entry.id));
+        const duplicate = findByLogicalName(normalized, entry.folderId || ROOT_FOLDER_ID);
+        if (duplicate && duplicate.id !== entry.id) {
+          const error = new Error("A disk library entry with that name already exists");
+          error.code = "disk_library_duplicate";
+          return Promise.reject(error);
+        }
+        entry.name = normalized;
+        entry.logicalName = logicalName(normalized);
+        if (keepsImage(entry.format) && entry.runtimeName) entry.runtimeName = normalized;
+        entry.modified = Date.now();
+        entry.metaModified = entry.modified;
+        return persistRecord(entry).then(function () {
+          emitChange();
+          return getFileInfo(entry.id);
+        });
+      }
+
       function moveFile(id, folderId) {
         const entry = getEntry(id);
         const target = getFolder(folderId);
@@ -2059,6 +2094,7 @@
         renameFolder: renameFolder,
         deleteFolder: deleteFolder,
         moveFile: moveFile,
+        renameFile: renameFile,
         listFiles: listFiles,
         getFileInfo: getFileInfo,
         getStorageEstimate: getStorageEstimate,
